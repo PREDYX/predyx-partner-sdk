@@ -10,6 +10,9 @@
   "exports": {
     ".": "./src/index.ts"
   },
+  "bin": {
+    "predyx": "./bin/predyx.ts"
+  },
   "scripts": {
     "test": "node --test --test-reporter=spec test/*.test.ts",
     "test:contract": "node test/contract/routes-vs-openapi.ts"
@@ -21,5 +24,12 @@
     "socket.io-client": {
       "optional": true
     }
-  }
+  },
+  "files": [
+    "src",
+    "bin",
+    "openapi",
+    "README.md",
+    "CHANGELOG.md"
+  ]
 }

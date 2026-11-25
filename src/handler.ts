@@ -112,3 +112,120 @@ function header(req: HandlerRequest, name: string): string | undefined {
   const s = Array.isArray(v) ? v[0] : v;
   return s && /^[A-Za-z0-9._:-]{8,128}$/.test(s) ? s : undefined;
 }
+
+/** The parts of a Node / Express / Connect request the middleware reads. */
+export interface NodeLikeRequest {
+  method?: string;
+  /** Path and query under the mount point (Express and Connect strip the mount path here). */
+  url?: string;
+  headers: Record<string, string | string[] | undefined>;
+  /** Set by a body parser such as express.json(); otherwise the middleware reads the stream. */
+  body?: unknown;
+  on?(event: string, listener: (...args: any[]) => void): unknown;
+}
+
+/** The parts of a Node / Express / Connect response the middleware writes. */
+export interface NodeLikeResponse {
+  statusCode: number;
+  setHeader(name: string, value: string): unknown;
+  end(chunk?: string): unknown;
+  headersSent?: boolean;
+}
+
+export interface ExpressHandlerOptions<Req extends NodeLikeRequest = any> {
+  client: PredyxClient;
+  /** Gets the framework's own request, e.g. `(req) => req.session.userId`. */
+  getUserId: (req: Req) => string | null | undefined | Promise<string | null | undefined>;
+  allowTrading?: boolean;
+  /**
+   * Prefix to strip from `req.url` when the middleware is not mounted with `app.use(path, ...)`,
+   * e.g. `app.all('/predyx/*', mw)` with `stripPrefix: '/predyx'`.
+   */
+  stripPrefix?: string;
+  /** Largest JSON body read when no body parser ran. Default 16 KiB. */
+  maxBodyBytes?: number;
+}
+
+export type Middleware<Req extends NodeLikeRequest = any> = (req: Req, res: NodeLikeResponse, next?: (err?: unknown) => void) => Promise<void>;
+
+/**
+ * Express / Connect style middleware around createHandler, with no dependency on Express:
+ *
+ *   app.use('/predyx', expressHandler({ client: predyx, getUserId: (req) => req.session.userId }));
+ *   // or: app.use('/predyx', predyx.handler({ getUserId: (req) => req.session.userId }));
+ *
+ * Works with express.json() before it or without any body parser. Every answer is JSON; routes
+ * outside the fixed list get 404. Only unexpected failures go to `next(err)`.
+ */
+export function expressHandler<Req extends NodeLikeRequest = any>(o: ExpressHandlerOptions<Req>): Middleware<Req> {
+  const handle = createHandler({
+    client: o.client,
+    allowTrading: o.allowTrading,
+    getUserId: async (hr) => (await o.getUserId(hr.raw as Req)) ?? null,
+  });
+  const maxBody = o.maxBodyBytes ?? 16 * 1024;
+  const prefix = o.stripPrefix?.replace(/\/+$/, '');
+  return async (req, res, next) => {
+    try {
+      let url = req.url ?? '/';
+      if (prefix && (url === prefix || url.startsWith(`${prefix}/`) || url.startsWith(`${prefix}?`))) url = url.slice(prefix.length) || '/';
+      const q = url.indexOf('?');
+      const path = q === -1 ? url : url.slice(0, q);
+      const query: Record<string, string> = {};
+      // First value wins for repeated parameters.
+      for (const [k, v] of new URLSearchParams(q === -1 ? '' : url.slice(q + 1))) if (!(k in query)) query[k] = v;
+      const method = (req.method ?? 'GET').toUpperCase();
+      let body: unknown = req.body;
+      if (body === undefined && (method === 'POST' || method === 'PUT' || method === 'PATCH')) {
+        const read = await readJson(req, maxBody);
+        if (!read.ok) return send(res, read.status, { error: read.error });
+        body = read.body;
+      }
+      const r = await handle({ method, path, query, body, headers: req.headers, raw: req });
+      send(res, r.status, r.body);
+    } catch (err) {
+      if (next) next(err);
+      else if (!res.headersSent) send(res, 500, { error: 'internal_error' });
+    }
+  };
+}
+
+function send(res: NodeLikeResponse, status: number, body: unknown): void {
+  res.statusCode = status;
+  res.setHeader('content-type', 'application/json; charset=utf-8');
+  res.setHeader('cache-control', 'no-store');
+  res.end(JSON.stringify(body ?? null));
+}
+
+type ReadResult = { ok: true; body: unknown } | { ok: false; status: number; error: string };
+
+function readJson(req: NodeLikeRequest, max: number): Promise<ReadResult> {
+  return new Promise((resolve) => {
+    if (!req.on) return resolve({ ok: true, body: undefined });
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let done = false;
+    const finish = (r: ReadResult) => {
+      if (!done) {
+        done = true;
+        resolve(r);
+      }
+    };
+    req.on('data', (c: Buffer | string) => {
+      const b = typeof c === 'string' ? Buffer.from(c) : c;
+      size += b.length;
+      if (size > max) return finish({ ok: false, status: 413, error: 'body_too_large' });
+      chunks.push(b);
+    });
+    req.on('end', () => {
+      const text = Buffer.concat(chunks).toString('utf8').trim();
+      if (!text) return finish({ ok: true, body: undefined });
+      try {
+        finish({ ok: true, body: JSON.parse(text) });
+      } catch {
+        finish({ ok: false, status: 400, error: 'invalid_json' });
+      }
+    });
+    req.on('error', () => finish({ ok: false, status: 400, error: 'bad_request' }));
+  });
+}

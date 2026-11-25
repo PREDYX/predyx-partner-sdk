@@ -1,5 +1,6 @@
 import { randomUUID, type KeyObject } from 'node:crypto';
 import { PredyxApiError, PredyxNetworkError } from './errors.ts';
+import { expressHandler, type ExpressHandlerOptions, type Middleware, type NodeLikeRequest } from './handler.ts';
 import { signRequest, toPrivateKey } from './signing.ts';
 import type {
   Balance,
@@ -233,6 +234,17 @@ export class PredyxClient {
     set: (body: { url?: string; enabled?: boolean }) => this.request<WebhookConfig>('PUT', '/v1/webhook', { body }),
     deliveries: (q: { limit?: number } = {}) => this.request<Json>('GET', '/v1/webhook/deliveries', { query: q }),
   };
+
+  /**
+   * UI kit backend as Express / Connect middleware, bound to this client:
+   *
+   *   app.use('/predyx', predyx.handler({ getUserId: (req) => req.session.userId }));
+   *
+   * Same as expressHandler({ client: this, ... }); see createHandler for the route list.
+   */
+  handler<Req extends NodeLikeRequest = any>(o: Omit<ExpressHandlerOptions<Req>, 'client'>): Middleware<Req> {
+    return expressHandler<Req>({ ...o, client: this });
+  }
 }
 
 function queryString(q?: RequestOptions['query']): string {
