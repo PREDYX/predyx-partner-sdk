@@ -234,8 +234,9 @@ paths:
 
         Service error codes: `PARTNER_NOT_ACTIVE` (403), `SUB_USER_FROZEN` (403),
         `PARTNER_LIMIT_MAX_ALLOCATE_SATS` (403), `PARTNER_LIMIT_MAX_ALLOCATE_DAILY_SATS` (403),
-        `TREASURY_FUNDS_RESERVED` (403), `IDEMPOTENCY_KEY_REUSED` (409). Insufficient treasury
-        balance: code and HTTP status not yet verified against the code.
+        `TREASURY_FUNDS_RESERVED` (403: enough balance, but held by a withdrawal being paid out),
+        `IDEMPOTENCY_KEY_REUSED` (409). Too little in the treasury: `402 INSUFFICIENT_BALANCE` with
+        `availableSats` and `requiredSats`.
       x-predyx-scope: balances
       x-predyx-limit-class: money
       x-predyx-idempotency: required
