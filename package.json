@@ -8,14 +8,21 @@
     "node": ">=22.18"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "default": "./dist/src/index.js"
+    }
   },
   "bin": {
-    "predyx": "./bin/predyx.ts"
+    "predyx": "./dist/bin/predyx.js"
   },
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --test --test-reporter=spec test/*.test.ts",
-    "test:contract": "node test/contract/routes-vs-openapi.ts"
+    "test:contract": "node test/contract/routes-vs-openapi.ts",
+    "test:pack": "node scripts/pack-check.ts"
   },
   "peerDependencies": {
     "socket.io-client": "^4.7.0"
@@ -26,10 +33,14 @@
     }
   },
   "files": [
-    "src",
-    "bin",
+    "dist",
     "openapi",
     "README.md",
     "CHANGELOG.md"
-  ]
+  ],
+  "devDependencies": {
+    "@types/node": "^22.15.30",
+    "socket.io-client": "^4.8.1",
+    "typescript": "^5.9.3"
+  }
 }
