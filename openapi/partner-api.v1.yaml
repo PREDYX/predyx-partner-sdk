@@ -2027,7 +2027,7 @@ components:
       enum: [REQUESTED, PAYING, PAID, FAILED, REJECTED, CANCELLED]
     Withdrawal:
       type: object
-      required: [withdrawalId, status, netSats, feeSats, reserveSats, heldSats, idempotencyKey, requestedAt, reviewedAt, reviewNote, failure]
+      required: [withdrawalId, status, netSats, feeSats, reserveSats, heldSats, bolt11, idempotencyKey, requestedAt, reviewedAt, reviewNote, failure]
       properties:
         withdrawalId: { type: string, format: uuid }
         status: { $ref: '#/components/schemas/WithdrawalStatus' }
@@ -2035,6 +2035,7 @@ components:
         feeSats: { $ref: '#/components/schemas/Sats', description: '`TRANSACTION_FIXED_FEE` (default 1).' }
         reserveSats: { $ref: '#/components/schemas/Sats', description: Routing reserve. }
         heldSats: { $ref: '#/components/schemas/Sats', description: 'Held amount while `REQUESTED`; `"0"` otherwise.' }
+        bolt11: { type: string, description: The Lightning invoice given with the request. }
         idempotencyKey: { type: string }
         requestedAt: { type: string, format: date-time }
         reviewedAt: { type: [string, 'null'], format: date-time }
