@@ -1742,8 +1742,6 @@ components:
         | `rate_limited` | 429 | `rate_limited` | Partner rate limit |
         | `too_many_failures` | 429 | `rate_limited` | IP blocked after failed verifications |
         | `core_unavailable` | 503 | `temporarily_unavailable` | Key store unreachable (fail closed) |
-        | `invalid_key` | 401 | `invalid_key` | Public stream only: bad publishable key |
-        | `origin_denied` | 403 | `origin_denied` | Public stream only: Origin not allowed |
       properties:
         error:
           type: string
@@ -1762,8 +1760,6 @@ components:
             - ip_denied
             - rate_limited
             - temporarily_unavailable
-            - invalid_key
-            - origin_denied
     AnyError:
       description: Either a bridge error or a service error.
       anyOf:
