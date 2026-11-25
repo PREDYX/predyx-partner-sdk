@@ -1,0 +1,25 @@
+{
+  "name": "@predyx/partner-sdk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Server-side SDK for the Predyx partner bridge API v1: signed requests, idempotency, typed calls, webhook verification, live events, UI kit handler.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --test --test-reporter=spec test/*.test.ts",
+    "test:contract": "node test/contract/routes-vs-openapi.ts"
+  },
+  "peerDependencies": {
+    "socket.io-client": "^4.7.0"
+  },
+  "peerDependenciesMeta": {
+    "socket.io-client": {
+      "optional": true
+    }
+  }
+}

@@ -1,0 +1,2984 @@
+openapi: 3.1.0
+info:
+  title: Predyx Partner Bridge API
+  version: 1.0.0-draft
+  summary: Signed server-to-server API for Predyx white-label partners.
+  description: |
+    The partner bridge (`https://bridge.predyx.com/v1/...`) is the only way a partner's backend
+    talks to Predyx. nginx forwards only the routes listed here; every other path returns
+    `404 {"error":"not_found"}`.
+
+    Conventions:
+    - Request and response bodies are JSON. Field names are camelCase. Core internal ids and
+      legacy field names never appear.
+    - Paths are case-sensitive. Path id segments match `[A-Za-z0-9._:-]{1,128}`.
+    - Amounts in sats are **strings** in responses (BigInt precision). In requests `amountSats`
+      and `liquiditySats` are accepted as a string or a number and must be a positive whole number.
+    - Shares, prices and probabilities are JSON numbers. Prices are probabilities between 0 and 1.
+    - Fees are whole basis points (10000 = 100%).
+    - Times are ISO 8601 UTC strings, except chart point `time` (Unix seconds).
+    - Enum values are lower case (`buy`, `binary`, `lmsr`, `gtc`, ...), except user/partner
+      statuses (`ACTIVE`, `FROZEN`), withdrawal statuses, ledger types and deposit statuses.
+    - Request bodies are limited to 64 KB. The nginx read timeout for a service answer is 30 s.
+    - An id that belongs to another partner answers exactly like a missing id: `404`.
+
+    Pagination: keyset cursors (`nextCursor` -> `cursor=`; `null` on the last page) for users,
+    statements, user transactions, markets and market trades; an event cursor (`after=`) for
+    `GET /v1/events`; page/limit for positions; `limit` only for withdrawals and webhook deliveries.
+
+    Errors: bridge errors (signature, authorization, rate limits) are `BridgeError`
+    (`{"error":"<code>"}`); service errors are `Error` (`{"code":"...","message":"..."}` or the
+    standard NestJS body `{"statusCode":400,"message":"...","error":"Bad Request"}`).
+
+    POST operations answer `201` (NestJS default; no controller overrides the status code).
+servers:
+  - url: https://bridge.predyx.com
+    description: Production bridge
+security:
+  - PredyxSignature: []
+tags:
+  - name: balance
+    description: Partner balance overview.
+  - name: users
+    description: Sub-users, allocate / take back, positions and orders of a sub-user.
+  - name: treasury
+    description: Lightning deposits into and withdrawals out of the partner treasury.
+  - name: statements
+    description: Ledger statements.
+  - name: markets
+    description: Partner markets (event-service).
+  - name: fees
+    description: Partner fee defaults and Predyx platform fees.
+  - name: resolution
+    description: Resolving, eliminating, freezing, voiding and collecting markets (resolution-service).
+  - name: prices
+    description: Prices, charts and order books (price-service).
+  - name: trading
+    description: Trades and orders on behalf of a sub-user (prediction-service).
+  - name: events
+    description: Ordered partner event feed and live event stream.
+  - name: webhook
+    description: Webhook registration and delivery log.
+  - name: reconciliation
+    description: Closed-loop reconciliation result.
+
+paths:
+  # ------------------------------------------------------------------ balance
+  /v1/balance:
+    get:
+      tags: [balance]
+      operationId: getBalance
+      summary: Partner balance overview
+      x-predyx-scope: balances
+      x-predyx-limit-class: read
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      responses:
+        '200':
+          description: Balance overview.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PartnerBalance' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  # ------------------------------------------------------------------ users
+  /v1/users:
+    post:
+      tags: [users]
+      operationId: createUser
+      summary: Create (or return) a sub-user
+      description: |
+        Idempotent on `(partner, externalUserId)`: an existing user is returned with
+        `created: false` and no partner status or limit check.
+      x-predyx-scope: balances
+      x-predyx-limit-class: write
+      x-predyx-idempotency: required
+      security:
+        - PredyxSignature: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateUserRequest' }
+      responses:
+        '201':
+          description: The sub-user.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreateUserResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    get:
+      tags: [users]
+      operationId: listUsers
+      summary: List sub-users
+      x-predyx-scope: balances
+      x-predyx-limit-class: read
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      parameters:
+        - name: q
+          in: query
+          description: Prefix match on `externalUserId` or substring match on `displayName` (case-insensitive).
+          schema: { type: string, maxLength: 128 }
+        - name: sort
+          in: query
+          description: Balance = available + locked. A cursor is bound to its sort; another `sort` with it is `400`.
+          schema:
+            type: string
+            enum: [balance_desc, balance_asc, created_desc, created_asc, external_id_asc]
+            default: balance_desc
+        - $ref: '#/components/parameters/Limit200'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of sub-users.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PartnerUserList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/users/{externalUserId}:
+    parameters:
+      - $ref: '#/components/parameters/ExternalUserIdPath'
+    get:
+      tags: [users]
+      operationId: getUser
+      summary: Get a sub-user
+      x-predyx-scope: balances
+      x-predyx-limit-class: read
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      responses:
+        '200':
+          description: The sub-user.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PartnerUser' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/users/{externalUserId}/allocate:
+    parameters:
+      - $ref: '#/components/parameters/ExternalUserIdPath'
+    post:
+      tags: [users]
+      operationId: allocate
+      summary: Move sats from the treasury to a sub-user
+      description: |
+        Requires partner status `ACTIVE`. The same Idempotency-Key with the same user and amount
+        returns the first move (`idempotentReplay: true`), even if a limit filled since; with a
+        different user or amount it is `409 IDEMPOTENCY_KEY_REUSED`.
+
+        Service error codes: `PARTNER_NOT_ACTIVE` (403), `SUB_USER_FROZEN` (403),
+        `PARTNER_LIMIT_MAX_ALLOCATE_SATS` (403), `PARTNER_LIMIT_MAX_ALLOCATE_DAILY_SATS` (403),
+        `TREASURY_FUNDS_RESERVED` (403), `IDEMPOTENCY_KEY_REUSED` (409). Insufficient treasury
+        balance: code and HTTP status not yet verified against the code.
+      x-predyx-scope: balances
+      x-predyx-limit-class: money
+      x-predyx-idempotency: required
+      security:
+        - PredyxSignature: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MoveRequest' }
+      responses:
+        '201':
+          description: The ledger move.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MoveResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/users/{externalUserId}/take-back:
+    parameters:
+      - $ref: '#/components/parameters/ExternalUserIdPath'
+    post:
+      tags: [users]
+      operationId: takeBack
+      summary: Move sats from a sub-user back to the treasury
+      description: |
+        Same body and response as allocate (`kind: "take-back"`). Works for `ACTIVE` and
+        `SUSPENDED` partners and for frozen users. Limits: `PARTNER_LIMIT_MAX_DEALLOCATE_SATS`,
+        `PARTNER_LIMIT_MAX_DEALLOCATE_DAILY_SATS` (403). Insufficient user balance: code not yet
+        verified against the code.
+      x-predyx-scope: balances
+      x-predyx-limit-class: money
+      x-predyx-idempotency: required
+      security:
+        - PredyxSignature: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MoveRequest' }
+      responses:
+        '201':
+          description: The ledger move.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MoveResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/users/{externalUserId}/positions:
+    parameters:
+      - $ref: '#/components/parameters/ExternalUserIdPath'
+    get:
+      tags: [users]
+      operationId: listUserPositions
+      summary: A sub-user's positions (prediction-service)
+      x-predyx-scope: balances
+      x-predyx-limit-class: read
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, closed, resoluted, exited, all]
+            default: open
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 10000, default: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: A page of positions.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PositionList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/users/{externalUserId}/orders:
+    parameters:
+      - $ref: '#/components/parameters/ExternalUserIdPath'
+    get:
+      tags: [users]
+      operationId: listUserOrders
+      summary: A sub-user's orders in one market (prediction-service)
+      description: All orders of the user in the market; no pagination. A market of another partner is `404`.
+      x-predyx-scope: balances
+      x-predyx-limit-class: read
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      parameters:
+        - name: marketId
+          in: query
+          required: true
+          description: Missing -> `400 marketId is required`.
+          schema: { type: string }
+      responses:
+        '200':
+          description: The orders.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/users/{externalUserId}/transactions:
+    parameters:
+      - $ref: '#/components/parameters/ExternalUserIdPath'
+    get:
+      tags: [statements]
+      operationId: listUserTransactions
+      summary: Ledger statement limited to one sub-user
+      x-predyx-scope: balances
+      x-predyx-limit-class: read
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      parameters:
+        - $ref: '#/components/parameters/StatementTypes'
+        - $ref: '#/components/parameters/StatementFrom'
+        - $ref: '#/components/parameters/StatementTo'
+        - $ref: '#/components/parameters/Limit200'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of statement entries.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Statement' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/statements:
+    get:
+      tags: [statements]
+      operationId: listStatements
+      summary: Partner ledger statement (newest first)
+      x-predyx-scope: balances
+      x-predyx-limit-class: read
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      parameters:
+        - $ref: '#/components/parameters/StatementTypes'
+        - $ref: '#/components/parameters/StatementFrom'
+        - $ref: '#/components/parameters/StatementTo'
+        - $ref: '#/components/parameters/Limit200'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of statement entries.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Statement' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  # ------------------------------------------------------------------ treasury
+  /v1/deposits:
+    post:
+      tags: [treasury]
+      operationId: createDeposit
+      summary: Create a Lightning invoice that credits the treasury
+      description: |
+        Requires partner status `ACTIVE`. Errors: `400`, `403 PARTNER_NOT_ACTIVE`,
+        `403 PARTNER_LIMIT_MAX_DEPOSIT_SATS`. The Idempotency-Key is passed to the deposit saga;
+        the behaviour of a retry with a different amount is not yet verified against the code.
+      x-predyx-scope: balances
+      x-predyx-limit-class: treasury
+      x-predyx-idempotency: required
+      security:
+        - PredyxSignature: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateDepositRequest' }
+      responses:
+        '201':
+          description: The deposit invoice.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DepositInvoice' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/deposits/{depositId}:
+    parameters:
+      - name: depositId
+        in: path
+        required: true
+        description: A UUID; anything else is `404`.
+        schema: { type: string, format: uuid }
+    get:
+      tags: [treasury]
+      operationId: getDeposit
+      summary: Deposit status
+      x-predyx-scope: balances
+      x-predyx-limit-class: read
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      responses:
+        '200':
+          description: The deposit.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Deposit' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/withdrawals:
+    post:
+      tags: [treasury]
+      operationId: requestWithdrawal
+      summary: Request a withdrawal to a BOLT11 invoice (awaits admin review)
+      description: |
+        Holds `net + feeSats + reserveSats` in the treasury. Requires `ACTIVE` or `SUSPENDED`.
+        The same Idempotency-Key with the same amount and bolt11 returns the first request;
+        otherwise `409 IDEMPOTENCY_KEY_REUSED`.
+
+        Errors: `400` (`bolt11 is not a Lightning invoice`, `The invoice has no amount; ...`,
+        `The invoice amount does not match amountSats`), `403 PARTNER_NOT_ACTIVE`,
+        `403 PARTNER_LIMIT_MAX_WITHDRAW_SATS`, `403 PARTNER_LIMIT_MAX_WITHDRAW_DAILY_SATS`,
+        `409 IDEMPOTENCY_KEY_REUSED`. Insufficient treasury balance: HTTP status not yet
+        verified against the code.
+      x-predyx-scope: balances
+      x-predyx-limit-class: treasury
+      x-predyx-idempotency: required
+      security:
+        - PredyxSignature: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WithdrawalRequest' }
+      responses:
+        '201':
+          description: The withdrawal request.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Withdrawal' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    get:
+      tags: [treasury]
+      operationId: listWithdrawals
+      summary: Newest withdrawals first
+      description: A plain array (no wrapper object, no cursor). `PAYING` requests are refreshed before reading.
+      x-predyx-scope: balances
+      x-predyx-limit-class: read
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      parameters:
+        - name: limit
+          in: query
+          description: Clamped to 1-200; a non-numeric value falls back to 50.
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        '200':
+          description: The withdrawals.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Withdrawal' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/withdrawals/{withdrawalId}:
+    parameters:
+      - $ref: '#/components/parameters/WithdrawalIdPath'
+    get:
+      tags: [treasury]
+      operationId: getWithdrawal
+      summary: Get a withdrawal
+      x-predyx-scope: balances
+      x-predyx-limit-class: read
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      responses:
+        '200':
+          description: The withdrawal.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Withdrawal' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/withdrawals/{withdrawalId}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/WithdrawalIdPath'
+    post:
+      tags: [treasury]
+      operationId: cancelWithdrawal
+      summary: Cancel a REQUESTED withdrawal
+      description: |
+        Releases the hold. An already `CANCELLED` request is returned as is; any other status is
+        `409 Withdrawal is <status>`. Emits `partner.withdraw.failed` with `status: "CANCELLED"`.
+      x-predyx-scope: balances
+      x-predyx-limit-class: treasury
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      responses:
+        '201':
+          description: The cancelled withdrawal.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Withdrawal' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  # ------------------------------------------------------------------ events
+  /v1/events:
+    get:
+      tags: [events]
+      operationId: listEvents
+      summary: Ordered partner event feed (the record of truth)
+      description: |
+        Events in `cursor` order. With no events, `nextCursor` equals the `after` sent.
+        `hasMore` is `true` when the page is full, so the next page may be empty.
+      x-predyx-scope: balances
+      x-predyx-limit-class: read
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      parameters:
+        - name: after
+          in: query
+          description: The `cursor` of the last event seen.
+          schema: { type: string, pattern: '^\d{1,19}$', default: '0' }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
+        - name: types
+          in: query
+          description: Comma-separated event types, at most 20, each `^[a-z]+(\.[a-z_]+)+$`.
+          schema: { type: string }
+      responses:
+        '200':
+          description: A page of events.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/events/stream/:
+    get:
+      tags: [events]
+      operationId: openEventStream
+      summary: Live partner event stream (signed websocket handshake)
+      description: |
+        Server-to-server socket.io v4 connection, websocket transport only, namespace
+        `/partner-events`. The handshake request is signed like any other request (scope
+        `balances`); the signature binds the path `/v1/events/stream`. The server sends `ready`,
+        then `event` messages with the same events and ids as `GET /v1/events` (`cursor`
+        included). Nothing is buffered for a disconnected socket: after (re)connecting, read
+        `GET /v1/events?after=<last cursor>` to fill the gap. A slow consumer is disconnected
+        with `stream.error { error: "slow_consumer", resumeFrom }`.
+      x-predyx-scope: balances
+      x-predyx-limit-class: read
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      responses:
+        '101':
+          description: Switching Protocols (websocket upgrade).
+
+  # ------------------------------------------------------------------ webhook
+  /v1/webhook:
+    get:
+      tags: [webhook]
+      operationId: getWebhook
+      summary: Webhook settings and Predyx's signing public key
+      x-predyx-scope: balances
+      x-predyx-limit-class: read
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      responses:
+        '200':
+          description: The webhook settings.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Webhook' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    put:
+      tags: [webhook]
+      operationId: setWebhook
+      summary: Set the webhook address or turn delivery on/off
+      description: |
+        `url` is required on the first registration (else `404 No webhook address set`);
+        `enabled` defaults to `true`. Neither field -> `400 Nothing to update`. A new address
+        starts at the latest event (no history replay). Turning delivery back on resumes where
+        it stopped and resets the retry counter and `failingSince`.
+
+        URL rules: `https`, at most 500 characters, no credentials, no port or port 443, a host
+        name (not an IP) with at least one dot that does not end in `localhost`, `local`,
+        `internal`, `localdomain`, `home`, `lan` or `corp`, no fragment.
+      x-predyx-scope: balances
+      x-predyx-limit-class: write
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetWebhookRequest' }
+      responses:
+        '200':
+          description: The webhook settings.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Webhook' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/webhook/deliveries:
+    get:
+      tags: [webhook]
+      operationId: listWebhookDeliveries
+      summary: Webhook delivery attempts (newest first)
+      x-predyx-scope: balances
+      x-predyx-limit-class: read
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      parameters:
+        - $ref: '#/components/parameters/Limit200'
+      responses:
+        '200':
+          description: The delivery attempts.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookDeliveryList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  # ------------------------------------------------------------------ reconciliation
+  /v1/reconciliation:
+    get:
+      tags: [reconciliation]
+      operationId: getReconciliation
+      summary: Latest closed-loop reconciliation result (runs every 10 minutes)
+      x-predyx-scope: balances
+      x-predyx-limit-class: read
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      responses:
+        '200':
+          description: The latest result.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Reconciliation' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`No reconciliation has run yet`, or a bridge `not_found`.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnyError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  # ------------------------------------------------------------------ fees
+  /v1/fees:
+    get:
+      tags: [fees]
+      operationId: getFeeDefaults
+      summary: Partner fee defaults for new markets
+      x-predyx-scope: markets
+      x-predyx-limit-class: read
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      responses:
+        '200':
+          description: Effective defaults, partner overrides and Predyx defaults.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeeDefaults' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    put:
+      tags: [fees]
+      operationId: setFeeDefaults
+      summary: Set or clear partner fee defaults
+      description: |
+        `null` clears a key (back to the Predyx default). Existing markets keep their fees; only
+        new markets are affected. Errors: `400` (unknown field, cap, `Nothing to update`),
+        `403 PARTNER_NOT_ACTIVE`.
+      x-predyx-scope: markets
+      x-predyx-limit-class: write
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetFeeDefaultsRequest' }
+      responses:
+        '200':
+          description: Same as GET /v1/fees.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeeDefaults' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/fees/platform:
+    get:
+      tags: [fees]
+      operationId: getPlatformFees
+      summary: What Predyx takes from this partner (read-only, payment-service)
+      x-predyx-scope: markets
+      x-predyx-limit-class: read
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      responses:
+        '200':
+          description: The platform fee settings.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlatformFees' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  # ------------------------------------------------------------------ markets
+  /v1/markets:
+    get:
+      tags: [markets]
+      operationId: listMarkets
+      summary: List the partner's markets
+      description: Child markets are not listed.
+      x-predyx-scope: markets
+      x-predyx-limit-class: read
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      parameters:
+        - name: status
+          in: query
+          description: '`open` = not resolved (includes pending, paused and closed markets).'
+          schema:
+            type: string
+            enum: [all, open, resolved]
+            default: all
+        - $ref: '#/components/parameters/Limit200'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of markets.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MarketList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    post:
+      tags: [markets]
+      operationId: createMarket
+      summary: Open a market
+      description: |
+        Fee precedence: request > partner default > Predyx default, written at creation.
+        Errors: `400` (validation; `liquiditySats is too small for this market`),
+        `403 PARTNER_NOT_ACTIVE`, `403 PARTNER_LIMIT_MAX_MARKET_LIQUIDITY_SATS`,
+        `403 PARTNER_LIMIT_MAX_OPEN_MARKETS`, `403 PARTNER_LIMIT_MAX_NEW_MARKETS_PER_DAY`.
+        Insufficient balance and other core refusals: not yet verified against the code.
+        Retry behaviour of the Idempotency-Key in the core: not yet verified against the code.
+      x-predyx-scope: markets
+      x-predyx-limit-class: write
+      x-predyx-idempotency: required
+      security:
+        - PredyxSignature: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateMarketRequest' }
+      responses:
+        '201':
+          description: The new market.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreatedMarket' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/markets/{marketId}:
+    parameters:
+      - $ref: '#/components/parameters/MarketIdPath'
+    get:
+      tags: [markets]
+      operationId: getMarket
+      summary: Get a market
+      x-predyx-scope: markets
+      x-predyx-limit-class: read
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      responses:
+        '200':
+          description: The market.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PartnerMarket' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    patch:
+      tags: [markets]
+      operationId: updateMarket
+      summary: Edit a market
+      description: |
+        At least one field (else `400 Nothing to update`). `fees` changes only the keys given
+        (empty `fees` -> `400 fees has nothing to update`); open limit orders keep the fee they
+        reserved. Other edit rules live in the core creator service (not yet verified against
+        the code). The bridge requires an Idempotency-Key; the service does not use it.
+      x-predyx-scope: markets
+      x-predyx-limit-class: write
+      x-predyx-idempotency: required
+      security:
+        - PredyxSignature: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateMarketRequest' }
+      responses:
+        '200':
+          description: The updated market.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PartnerMarket' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/markets/{marketId}/pause:
+    parameters:
+      - $ref: '#/components/parameters/MarketIdPath'
+    post:
+      tags: [markets]
+      operationId: pauseMarket
+      summary: Pause trading
+      description: |
+        No body. Daily pause/resume count is limited by `max_trading_state_changes_per_day`
+        (default 20); the error code when exceeded comes from the core (not yet verified
+        against the code). The bridge requires an Idempotency-Key; the service does not use it.
+      x-predyx-scope: markets
+      x-predyx-limit-class: write
+      x-predyx-idempotency: required
+      security:
+        - PredyxSignature: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '201':
+          description: The new trading state.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TradingState' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/markets/{marketId}/resume:
+    parameters:
+      - $ref: '#/components/parameters/MarketIdPath'
+    post:
+      tags: [markets]
+      operationId: resumeMarket
+      summary: Resume trading
+      description: Same rules as pause.
+      x-predyx-scope: markets
+      x-predyx-limit-class: write
+      x-predyx-idempotency: required
+      security:
+        - PredyxSignature: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '201':
+          description: The new trading state.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TradingState' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/markets/{marketId}/trades:
+    parameters:
+      - $ref: '#/components/parameters/MarketIdPath'
+    get:
+      tags: [markets]
+      operationId: listMarketTrades
+      summary: Paid, active trades in a market
+      x-predyx-scope: markets
+      x-predyx-limit-class: read
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      parameters:
+        - $ref: '#/components/parameters/Limit200'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of trades.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MarketTradeList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/markets/{marketId}/pnl:
+    parameters:
+      - $ref: '#/components/parameters/MarketIdPath'
+    get:
+      tags: [markets]
+      operationId: getMarketPnl
+      summary: Volume and trade counts over a range
+      x-predyx-scope: markets
+      x-predyx-limit-class: read
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      parameters:
+        - name: range
+          in: query
+          description: An unknown value silently becomes `weekly`.
+          schema:
+            type: string
+            enum: [daily, weekly, monthly, yearly]
+            default: weekly
+      responses:
+        '200':
+          description: The market activity.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MarketPnl' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  # ------------------------------------------------------------------ resolution
+  /v1/markets/{marketId}/freeze:
+    parameters:
+      - $ref: '#/components/parameters/MarketIdPath'
+    post:
+      tags: [resolution]
+      operationId: freezeCandidate
+      summary: Stop trading on one candidate (multiple markets only)
+      description: |
+        `400 Only multiple markets have candidates to freeze` on a binary market. No event.
+        The bridge requires an Idempotency-Key; the service does not use it.
+      x-predyx-scope: resolve
+      x-predyx-limit-class: write
+      x-predyx-idempotency: required
+      security:
+        - PredyxSignature: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OutcomeActionRequest' }
+      responses:
+        '201':
+          description: The candidate state.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FreezeResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/markets/{marketId}/resolve:
+    parameters:
+      - $ref: '#/components/parameters/MarketIdPath'
+    post:
+      tags: [resolution]
+      operationId: resolveMarket
+      summary: Resolve a market
+      description: |
+        In a multiple market give the candidate's `outcomeId` or `noOutcomeId`; the winner is
+        the candidate's "wins" row. Errors: `400 Market is already resolved`,
+        `400 Unknown outcome for this market`, `400 Unknown candidate for this market`.
+        Emits `market.resolved`.
+      x-predyx-scope: resolve
+      x-predyx-limit-class: write
+      x-predyx-idempotency: required
+      security:
+        - PredyxSignature: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResolveRequest' }
+      responses:
+        '201':
+          description: The market is resolved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResolveResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/markets/{marketId}/eliminate:
+    parameters:
+      - $ref: '#/components/parameters/MarketIdPath'
+    post:
+      tags: [resolution]
+      operationId: eliminateCandidate
+      summary: Make one candidate lose (multiple markets only)
+      description: |
+        The candidate's "does not win" side wins; the rest of the market keeps trading.
+        `400 Only multiple markets have candidates to eliminate`. Emits
+        `market.candidate_eliminated`.
+      x-predyx-scope: resolve
+      x-predyx-limit-class: write
+      x-predyx-idempotency: required
+      security:
+        - PredyxSignature: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OutcomeActionRequest' }
+      responses:
+        '201':
+          description: The candidate is eliminated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EliminateResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/markets/{marketId}/unfreeze:
+    parameters:
+      - $ref: '#/components/parameters/MarketIdPath'
+    post:
+      tags: [resolution]
+      operationId: unfreezeCandidate
+      summary: Reopen trading on one candidate (multiple markets only)
+      description: No event. The bridge requires an Idempotency-Key; the service does not use it.
+      x-predyx-scope: resolve
+      x-predyx-limit-class: write
+      x-predyx-idempotency: required
+      security:
+        - PredyxSignature: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OutcomeActionRequest' }
+      responses:
+        '201':
+          description: The candidate state.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FreezeResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/markets/{marketId}/void:
+    parameters:
+      - $ref: '#/components/parameters/MarketIdPath'
+    post:
+      tags: [resolution]
+      operationId: voidMarket
+      summary: Void a market (open positions are refunded)
+      description: '`400 Market is already resolved`. Emits `market.voided`.'
+      x-predyx-scope: resolve
+      x-predyx-limit-class: write
+      x-predyx-idempotency: required
+      security:
+        - PredyxSignature: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmptyRequest' }
+      responses:
+        '201':
+          description: The market is voided.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VoidResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/markets/{marketId}/collect:
+    parameters:
+      - $ref: '#/components/parameters/MarketIdPath'
+    post:
+      tags: [resolution]
+      operationId: collectMarket
+      summary: Move what is left in a resolved market to the partner balance
+      description: '`400 Market is not resolved yet`.'
+      x-predyx-scope: resolve
+      x-predyx-limit-class: money
+      x-predyx-idempotency: required
+      security:
+        - PredyxSignature: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmptyRequest' }
+      responses:
+        '201':
+          description: The collected amount.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CollectResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/markets/{marketId}/settlement-preview:
+    parameters:
+      - $ref: '#/components/parameters/MarketIdPath'
+    get:
+      tags: [resolution]
+      operationId: getSettlementPreview
+      summary: Live P&L and "if resolved now" scenarios
+      x-predyx-scope: markets
+      x-predyx-limit-class: read
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      responses:
+        '200':
+          description: 'The preview, or `available: false` with a reason.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SettlementPreview' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  # ------------------------------------------------------------------ prices
+  /v1/markets/{marketId}/prices:
+    parameters:
+      - $ref: '#/components/parameters/MarketIdPath'
+    get:
+      tags: [prices]
+      operationId: getMarketPrices
+      summary: Current outcome prices
+      x-predyx-scope: markets
+      x-predyx-limit-class: read
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      responses:
+        '200':
+          description: The prices.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MarketPrices' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/markets/{marketId}/chart:
+    parameters:
+      - $ref: '#/components/parameters/MarketIdPath'
+    get:
+      tags: [prices]
+      operationId: getMarketChart
+      summary: Price chart (multiple markets return only each candidate's "wins" line)
+      x-predyx-scope: markets
+      x-predyx-limit-class: read
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      parameters:
+        - name: period
+          in: query
+          description: Any other value is `400`.
+          schema:
+            type: string
+            enum: ['15m', '1d', '1w', '1m', '1y', all]
+            default: all
+      responses:
+        '200':
+          description: The chart points.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MarketChart' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/markets/{marketId}/orderbook:
+    parameters:
+      - $ref: '#/components/parameters/MarketIdPath'
+    get:
+      tags: [prices]
+      operationId: getOrderBook
+      summary: Order book of one outcome, summed per price level
+      x-predyx-scope: markets
+      x-predyx-limit-class: read
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      parameters:
+        - name: outcomeId
+          in: query
+          required: true
+          description: Missing or unknown -> `404 Outcome not found`.
+          schema: { type: string }
+      responses:
+        '200':
+          description: The order book.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderBook' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  # ------------------------------------------------------------------ trading
+  /v1/trades:
+    post:
+      tags: [trading]
+      operationId: placeTrade
+      summary: Market trade for a sub-user
+      description: |
+        A buy takes `amountSats`, a sell takes `shares`. The market must belong to the partner
+        (`404 Market not found`); `outcomeId` must be an outcome row of the market
+        (`400 Unknown outcome for this market`). A frozen user cannot trade
+        (`403 SUB_USER_FROZEN`). When site-wide trading is off the request is refused; that
+        code is not yet verified against the code. The Idempotency-Key is passed to the order
+        placement; its retry behaviour is not yet verified against the code.
+      x-predyx-scope: trade
+      x-predyx-limit-class: trade
+      x-predyx-idempotency: required
+      security:
+        - PredyxSignature: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TradeRequest' }
+      responses:
+        '201':
+          description: The placement result.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlacementResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/orders:
+    post:
+      tags: [trading]
+      operationId: placeOrder
+      summary: Limit or stop order for a sub-user
+      description: Same common rules as `POST /v1/trades`.
+      x-predyx-scope: trade
+      x-predyx-limit-class: trade
+      x-predyx-idempotency: required
+      security:
+        - PredyxSignature: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OrderRequest' }
+      responses:
+        '201':
+          description: The placement result.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlacementResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/orders/{orderId}:
+    parameters:
+      - name: orderId
+        in: path
+        required: true
+        description: Must match `^[A-Za-z0-9-]{8,64}$`, else `404`.
+        schema: { type: string, pattern: '^[A-Za-z0-9-]{8,64}$' }
+    delete:
+      tags: [trading]
+      operationId: cancelOrder
+      summary: Cancel an open order
+      description: |
+        A frozen user may still cancel. The query string is part of the signed path. The
+        bridge requires an Idempotency-Key; the service does not use it.
+      x-predyx-scope: trade
+      x-predyx-limit-class: trade
+      x-predyx-idempotency: required
+      security:
+        - PredyxSignature: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: externalUserId
+          in: query
+          required: true
+          description: Missing -> `400 externalUserId is required`.
+          schema: { $ref: '#/components/schemas/ExternalUserId' }
+      responses:
+        '200':
+          description: The cancellation result.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CancelOrderResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+# ==================================================================== webhooks
+webhooks:
+  partnerEvent:
+    post:
+      tags: [webhook]
+      operationId: receivePartnerEvent
+      summary: One partner event delivered to the registered webhook URL
+      description: |
+        Sent by the bridge to the URL set with `PUT /v1/webhook`, one event per request, in
+        `cursor` order per partner (at most 20 per pass). Delivery is at least once: deduplicate
+        on `id`. Any 2xx is success; 3xx (redirects are not followed) and everything else is
+        failure. Timeout 5 s; at most 16 KB of the answer is read and discarded.
+
+        After the n-th consecutive failure delivery waits `min(3600, 10 * 2^(n-1))` seconds and
+        later events wait behind it. After 24 hours of failures the webhook is turned off
+        (`enabled: false`, `disabledReason: "failing for 24 hours"`) and a `webhook.disabled`
+        event is written; events stay readable in `GET /v1/events`.
+
+        Every resolved address of the host must be public (private, loopback, link-local,
+        documentation, multicast and IPv4-mapped ranges are refused); the connection goes to
+        the checked address (no second DNS lookup).
+
+        Signature: `Predyx-Signature: t=<unix seconds>,v1=<signature>`. The signed string is
+        `"<t>.<raw body>"`, the algorithm is Ed25519, `v1` is standard padded base64 (not
+        base64url). The public key is `signingPublicKey` from `GET /v1/webhook` (its format is
+        not yet verified against the code). Verify the raw body exactly as received (do not
+        parse and re-serialize) and reject stale timestamps (the tolerance is the partner's
+        choice; not yet verified against the code).
+      security: []
+      parameters:
+        - name: Predyx-Signature
+          in: header
+          required: true
+          description: '`t=<unix seconds>,v1=<base64 Ed25519 signature of "<t>.<raw body>">`.'
+          schema: { type: string, pattern: '^t=\d+,v1=[A-Za-z0-9+/=]+$' }
+        - name: Predyx-Event-Id
+          in: header
+          required: true
+          schema: { type: string, pattern: '^evt_[0-9a-f]{24}$' }
+        - name: Predyx-Event-Type
+          in: header
+          required: true
+          schema: { $ref: '#/components/schemas/EventType' }
+        - name: User-Agent
+          in: header
+          required: true
+          schema: { type: string, const: Predyx-Webhooks/1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebhookEvent' }
+      responses:
+        '2XX':
+          description: Delivered.
+        default:
+          description: Any other status (3xx included) counts as a failed delivery and is retried.
+
+# ==================================================================== components
+components:
+  securitySchemes:
+    PredyxSignature:
+      type: apiKey
+      in: header
+      name: X-Predyx-Key-Id
+      description: |
+        Every request is signed with the partner's Ed25519 private key. The key id
+        (`^pk_[0-9a-f]{24}$`) identifies the key; it has scopes (`trade`, `balances`,
+        `markets`, `resolve`), an IP allow list, a status (`ACTIVE`/`REVOKED`) and an optional
+        expiry. Keys are created and revoked by Predyx admins, not through the bridge.
+
+        **Canonical string (v1)**: these lines joined with `\n`, signed as UTF-8 bytes:
+
+        ```
+        PREDYX-V1
+        <METHOD, upper case>
+        <path and query exactly as sent, byte for byte nginx's $request_uri; e.g. /v1/users?limit=50>
+        <unix timestamp, seconds>
+        <nonce>
+        <SHA-256 of the body, lower-case hex; the hash of the empty string when there is no body>
+        <Idempotency-Key header, or empty>
+        ```
+
+        No newline after the last line; without an Idempotency-Key the string ends in `\n`.
+        Empty body hash: `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`.
+        The service compares the real body's hash with the signed one (`401` on mismatch).
+
+        **Headers** (leading and trailing spaces are trimmed; a header sent twice counts as
+        missing -> `missing_headers`):
+
+        | Header | Required | Pattern |
+        |---|---|---|
+        | `X-Predyx-Key-Id` | yes | `^pk_[0-9a-f]{24}$` |
+        | `X-Predyx-Timestamp` | yes | `^\d{10}$` (Unix seconds) |
+        | `X-Predyx-Nonce` | yes | `^[A-Za-z0-9_-]{16,64}$` |
+        | `X-Predyx-Content-Sha256` | yes | `^[0-9a-f]{64}$` (upper case is lowered) |
+        | `X-Predyx-Signature` | yes | `^[A-Za-z0-9_-]{86}$` (64 bytes, base64url, unpadded) |
+        | `Idempotency-Key` | per route (`x-predyx-idempotency`) | `^[A-Za-z0-9._:-]{8,128}$` |
+
+        **Timestamp window**: at most +/-60 s from server time, else `stale_timestamp`.
+        **Nonce**: single use per key, remembered 130 s, else `replayed_nonce`; consumed after
+        the signature is verified.
+        **Idempotency-Key**: required on routes marked `x-predyx-idempotency: required`
+        (else `401 missing_idempotency_key`); optional elsewhere, but when sent it must match
+        the pattern and is part of the signature.
+
+        Check order: path -> route -> header format -> IP block -> timestamp ->
+        Idempotency-Key -> key and signature -> nonce -> key status -> expiry -> partner
+        status -> scope -> IP allow list -> rate limits.
+
+        Rate limit classes (`x-predyx-limit-class`, token buckets per partner; every request
+        also counts against `total`): `read` 100/s burst 200, `trade` 50/s burst 100, `write`
+        2/s burst 10, `money` 10/s burst 20, `treasury` 10/min burst 5, `total` 200/s burst 400.
+        Failed verifications (`stale_timestamp`, `invalid_signature`, `replayed_nonce`) drain a
+        per-IP bucket (1/s, burst 20); when empty the IP is blocked for 60 s. nginx also limits
+        100 requests/s per IP (burst 200) and 100 open requests per key id.
+
+        Partner status: `ACTIVE` everything; `READ_ONLY` only GET; `SUSPENDED` GET plus
+        take-back and `/v1/withdrawals...`; any other status nothing (`403 partner_blocked`).
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Required by the bridge on this route and part of the signed string.
+      schema: { type: string, pattern: '^[A-Za-z0-9._:-]{8,128}$' }
+    ExternalUserIdPath:
+      name: externalUserId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/ExternalUserId' }
+    MarketIdPath:
+      name: marketId
+      in: path
+      required: true
+      description: A market UUID owned by the partner; anything else is `404`.
+      schema: { type: string, format: uuid }
+    WithdrawalIdPath:
+      name: withdrawalId
+      in: path
+      required: true
+      description: A UUID; anything else is `404`.
+      schema: { type: string, format: uuid }
+    Limit200:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    Cursor:
+      name: cursor
+      in: query
+      description: Opaque (base64url) `nextCursor` of the previous page. A broken cursor is `400 invalid cursor`.
+      schema: { type: string }
+    StatementTypes:
+      name: types
+      in: query
+      description: |
+        Comma-separated ledger types, at most 20, each `^[A-Z_]{2,40}$` (upper-cased). See
+        `LedgerType` for the types seen in the code.
+      schema: { type: string }
+    StatementFrom:
+      name: from
+      in: query
+      description: Inclusive ISO date.
+      schema: { type: string, format: date-time }
+    StatementTo:
+      name: to
+      in: query
+      description: Exclusive ISO date.
+      schema: { type: string, format: date-time }
+    # The signature headers below are computed by the SDK; they are listed for reference
+    # (see the PredyxSignature security scheme) and are not attached to each operation.
+    TimestampHeader:
+      name: X-Predyx-Timestamp
+      in: header
+      required: true
+      schema: { type: string, pattern: '^\d{10}$' }
+    NonceHeader:
+      name: X-Predyx-Nonce
+      in: header
+      required: true
+      schema: { type: string, pattern: '^[A-Za-z0-9_-]{16,64}$' }
+    ContentSha256Header:
+      name: X-Predyx-Content-Sha256
+      in: header
+      required: true
+      schema: { type: string, pattern: '^[0-9a-fA-F]{64}$' }
+    SignatureHeader:
+      name: X-Predyx-Signature
+      in: header
+      required: true
+      schema: { type: string, pattern: '^[A-Za-z0-9_-]{86}$' }
+
+  responses:
+    BadRequest:
+      description: 'Service validation error (unknown fields -> `Unknown fields in request: <fields>`).'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Bridge authentication failure (see `BridgeError`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AnyError' }
+    Forbidden:
+      description: |
+        Bridge authorization failure (`key_revoked`, `key_expired`, `partner_blocked`,
+        `scope_denied`, `ip_denied`) or a coded service refusal (`PARTNER_NOT_ACTIVE`,
+        `SUB_USER_FROZEN`, `PARTNER_LIMIT_*`, ...).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AnyError' }
+    NotFound:
+      description: Bridge `not_found` (unknown route or bad path) or a missing / foreign resource.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AnyError' }
+    Conflict:
+      description: Service conflict (`IDEMPOTENCY_KEY_REUSED`, `PARTNER_LIMIT_MAX_SUB_USERS`, state conflicts).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    RateLimited:
+      description: |
+        `{"error":"rate_limited"}` (partner rate limit or IP failure block). The body of the
+        429s nginx itself produces (limit_req / limit_conn) is not yet verified against the code.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/BridgeError' }
+    Unavailable:
+      description: '`{"error":"temporarily_unavailable"}`: key store unreachable or bridge-auth failing (fail closed).'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/BridgeError' }
+
+  schemas:
+    # ---------------------------------------------------------------- errors
+    Error:
+      type: object
+      description: |
+        Service error. Coded errors: `{"code":"PARTNER_LIMIT_MAX_ALLOCATE_SATS","message":"..."}`.
+        Uncoded errors: the NestJS body `{"statusCode":400,"message":"...","error":"Bad Request"}`.
+      required: [message]
+      properties:
+        statusCode: { type: integer }
+        code:
+          type: string
+          description: |
+            Codes seen in the code: `PARTNER_NOT_ACTIVE`, `SUB_USER_FROZEN`,
+            `TREASURY_FUNDS_RESERVED`, `IDEMPOTENCY_KEY_REUSED`, and `PARTNER_LIMIT_<KEY>` for
+            every partner limit (`MAX_SUB_USERS`, `MAX_OPEN_MARKETS`, `MAX_NEW_MARKETS_PER_DAY`,
+            `MAX_MARKET_LIQUIDITY_SATS`, `MAX_ALLOCATE_SATS`, `MAX_ALLOCATE_DAILY_SATS`,
+            `MAX_DEALLOCATE_SATS`, `MAX_DEALLOCATE_DAILY_SATS`, `MAX_DEPOSIT_SATS`,
+            `MAX_WITHDRAW_SATS`, `MAX_WITHDRAW_DAILY_SATS`).
+        message:
+          description: A string, or a list of strings for some NestJS validation errors.
+          oneOf:
+            - type: string
+            - type: array
+              items: { type: string }
+        error: { type: string, description: NestJS status text (uncoded errors only). }
+    BridgeError:
+      type: object
+      additionalProperties: false
+      required: [error]
+      description: |
+        Bridge error `{"error":"<code>"}`. bridge-auth answers nginx only with 401 or 403 and
+        carries the real status and code in headers; nginx (`@bridge_denied`) maps them:
+        401 -> `{"error":"<code>"}`, 403 -> `{"error":"<code>"}`, 404 -> `not_found` (code
+        hidden), 429 -> `rate_limited`, 503 -> `temporarily_unavailable`. bridge-auth
+        unreachable or 5xx -> `503 temporarily_unavailable`.
+
+        | Code | HTTP | Partner sees | Meaning |
+        |---|---|---|---|
+        | `bad_path` | 404 | `not_found` | Path rules (no `%`, `\`, spaces, `//`, `.`/`..`; max 2048 chars; must start with `/v1/`) |
+        | `unknown_route` | 404 | `not_found` | Method + path not in the route table |
+        | `missing_headers` | 401 | `missing_headers` | A signature header is missing or repeated |
+        | `bad_headers` | 401 | `bad_headers` | A header does not match its pattern |
+        | `stale_timestamp` | 401 | `stale_timestamp` | Timestamp outside +/-60 s |
+        | `missing_idempotency_key` | 401 | `missing_idempotency_key` | The route needs an Idempotency-Key |
+        | `invalid_signature` | 401 | `invalid_signature` | Bad signature or unknown key |
+        | `replayed_nonce` | 401 | `replayed_nonce` | Nonce already used |
+        | `key_revoked` | 403 | `key_revoked` | Key is not `ACTIVE` |
+        | `key_expired` | 403 | `key_expired` | Key expired |
+        | `partner_blocked` | 403 | `partner_blocked` | Partner status does not allow the route |
+        | `scope_denied` | 403 | `scope_denied` | Key lacks the route's scope |
+        | `ip_denied` | 403 | `ip_denied` | Client IP not in the key's allow list |
+        | `rate_limited` | 429 | `rate_limited` | Partner rate limit |
+        | `too_many_failures` | 429 | `rate_limited` | IP blocked after failed verifications |
+        | `core_unavailable` | 503 | `temporarily_unavailable` | Key store unreachable (fail closed) |
+        | `invalid_key` | 401 | `invalid_key` | Public stream only: bad publishable key |
+        | `origin_denied` | 403 | `origin_denied` | Public stream only: Origin not allowed |
+      properties:
+        error:
+          type: string
+          enum:
+            - not_found
+            - missing_headers
+            - bad_headers
+            - stale_timestamp
+            - missing_idempotency_key
+            - invalid_signature
+            - replayed_nonce
+            - key_revoked
+            - key_expired
+            - partner_blocked
+            - scope_denied
+            - ip_denied
+            - rate_limited
+            - temporarily_unavailable
+            - invalid_key
+            - origin_denied
+    AnyError:
+      description: Either a bridge error or a service error.
+      anyOf:
+        - $ref: '#/components/schemas/BridgeError'
+        - $ref: '#/components/schemas/Error'
+
+    # ---------------------------------------------------------------- primitives
+    Sats:
+      type: string
+      pattern: '^-?\d+$'
+      description: Whole sats as a decimal string.
+    NullableSats:
+      type: [string, 'null']
+      pattern: '^-?\d+$'
+      description: Whole sats as a decimal string, or null.
+    MoneyAmountInput:
+      type: [string, integer]
+      pattern: '^[1-9]\d{0,15}$'
+      minimum: 1
+      description: Positive whole sats, string or number; `^[1-9]\d{0,15}$`.
+    ExternalUserId:
+      type: string
+      pattern: '^[A-Za-z0-9._:-]{1,128}$'
+      description: The partner's own user id (checked after trimming).
+    Bps:
+      type: integer
+      minimum: 0
+      description: Basis points (10000 = 100%).
+    Probability:
+      type: number
+      exclusiveMinimum: 0
+      exclusiveMaximum: 1
+    Side:
+      type: string
+      enum: [buy, sell]
+    UserStatus:
+      type: string
+      enum: [ACTIVE, FROZEN]
+    LedgerType:
+      type: string
+      pattern: '^[A-Z_]{2,40}$'
+      description: |
+        Ledger transaction type. Seen in the code: `PARTNER_ALLOCATE`, `PARTNER_DEALLOCATE`,
+        `PARTNER_WITHDRAW_HOLD`, `PARTNER_WITHDRAW_RELEASE`, `DEPOSIT`, `WITHDRAW`,
+        `WITHDRAW_FEE`, `ROUTING_FEE`, `BUY_SHARE`, `SELL_SHARE`, `LIMIT_FILL_SETTLE`,
+        `RESOLUTION_PAYOUT`, `REVERSAL`. The full list is not yet verified against the code,
+        so this is not a closed enum.
+      examples: [PARTNER_ALLOCATE]
+    EmptyRequest:
+      type: object
+      additionalProperties: false
+      description: An empty object `{}`; any field is `400`.
+
+    # ---------------------------------------------------------------- balance / users
+    PartnerBalance:
+      type: object
+      required: [partnerId, availableSats, lockedSats, allocatedAvailableSats, allocatedLockedSats, marketsSats, totalSats, subUserCount]
+      properties:
+        partnerId: { type: string }
+        availableSats: { $ref: '#/components/schemas/Sats', description: Undistributed treasury balance. }
+        lockedSats: { $ref: '#/components/schemas/Sats' }
+        allocatedAvailableSats: { $ref: '#/components/schemas/Sats', description: Sum over all sub-users. }
+        allocatedLockedSats: { $ref: '#/components/schemas/Sats' }
+        marketsSats: { $ref: '#/components/schemas/Sats', description: Held in the partner's markets. }
+        totalSats: { $ref: '#/components/schemas/Sats' }
+        subUserCount: { type: integer }
+    CreateUserRequest:
+      type: object
+      additionalProperties: false
+      description: The service currently ignores unknown fields here rather than refusing them.
+      required: [externalUserId]
+      properties:
+        externalUserId: { $ref: '#/components/schemas/ExternalUserId' }
+        displayName: { type: string, maxLength: 40 }
+    CreateUserResponse:
+      type: object
+      required: [externalUserId, displayName, status, createdAt, created]
+      properties:
+        externalUserId: { type: string }
+        displayName: { type: [string, 'null'] }
+        status: { $ref: '#/components/schemas/UserStatus' }
+        createdAt: { type: string, format: date-time }
+        created: { type: boolean, description: '`true` for a new user, `false` for an existing one.' }
+    PartnerUser:
+      type: object
+      required: [externalUserId, displayName, status, availableSats, lockedSats, createdAt]
+      properties:
+        externalUserId: { type: string }
+        displayName: { type: [string, 'null'] }
+        status: { $ref: '#/components/schemas/UserStatus' }
+        availableSats: { $ref: '#/components/schemas/Sats' }
+        lockedSats: { $ref: '#/components/schemas/Sats' }
+        createdAt: { type: string, format: date-time }
+    PartnerUserList:
+      type: object
+      required: [users, total, limit, nextCursor]
+      properties:
+        users:
+          type: array
+          items: { $ref: '#/components/schemas/PartnerUser' }
+        total: { type: integer }
+        limit: { type: integer }
+        nextCursor: { type: [string, 'null'] }
+    DisplayAmount:
+      type: object
+      additionalProperties: false
+      description: Informational only (sats are authoritative); written to the statement as `display`.
+      properties:
+        unit: { type: string, pattern: '^[A-Za-z0-9]{1,10}$', description: Upper-cased. }
+        amount: { type: string, pattern: '^\d{1,18}(\.\d{1,8})?$' }
+        satsPerUnit: { type: string, pattern: '^\d{1,18}(\.\d{1,12})?$', description: Greater than zero. }
+    MoveRequest:
+      type: object
+      additionalProperties: false
+      description: The service currently ignores unknown fields here rather than refusing them.
+      required: [amountSats]
+      properties:
+        amountSats: { $ref: '#/components/schemas/MoneyAmountInput' }
+        display: { $ref: '#/components/schemas/DisplayAmount' }
+    MoveResponse:
+      type: object
+      required: [transactionId, idempotentReplay, kind, externalUserId, amountSats]
+      properties:
+        transactionId: { type: string }
+        idempotentReplay: { type: boolean }
+        kind: { type: string, enum: [allocate, take-back] }
+        externalUserId: { type: string }
+        amountSats: { $ref: '#/components/schemas/Sats' }
+    Position:
+      type: object
+      required: [marketId, outcomeId, shares, costBasisSats, averagePrice, boughtSats, soldSats, marketResolved, lastTradeAt]
+      properties:
+        marketId: { type: string }
+        outcomeId: { type: [string, 'null'] }
+        shares: { type: number }
+        costBasisSats: { $ref: '#/components/schemas/NullableSats' }
+        averagePrice:
+          type: [number, 'null']
+          description: "From the core's `avgPriceSats`; its unit (sats or probability): Not yet verified against the code"
+        boughtSats: { $ref: '#/components/schemas/NullableSats' }
+        soldSats: { $ref: '#/components/schemas/NullableSats' }
+        marketResolved: { type: boolean }
+        lastTradeAt: { type: [string, 'null'], format: date-time }
+    PositionList:
+      type: object
+      required: [positions, page, limit, total, hasMore]
+      properties:
+        positions:
+          type: array
+          items: { $ref: '#/components/schemas/Position' }
+        page: { type: integer }
+        limit: { type: integer }
+        total: { type: integer }
+        hasMore: { type: boolean, description: '`page * limit < total`.' }
+
+    # ---------------------------------------------------------------- statements
+    StatementLeg:
+      type: object
+      required: [account, direction, amountSats]
+      properties:
+        account:
+          type: string
+          enum: [treasury, user, market, predyx]
+          description: '`predyx` legs are Predyx-side accounts (fees, deposits, withdrawals).'
+        externalUserId: { type: string, description: Only on `user` legs. }
+        marketId: { type: string, description: Only on `market` legs. }
+        direction: { type: string, enum: [DEBIT, CREDIT] }
+        amountSats: { $ref: '#/components/schemas/Sats' }
+    StatementEntry:
+      type: object
+      required: [transactionId, type, postedAt, idempotencyKey, legs, display]
+      properties:
+        transactionId: { type: string, format: uuid }
+        type: { $ref: '#/components/schemas/LedgerType' }
+        postedAt: { type: string, format: date-time }
+        idempotencyKey:
+          type: [string, 'null']
+          description: The partner's own Idempotency-Key when the move came through the bridge.
+        legs:
+          type: array
+          items: { $ref: '#/components/schemas/StatementLeg' }
+        display:
+          type: [object, 'null']
+          description: What the SDK reported in the partner's display unit (`unit`, `amount`, `satsPerUnit`).
+          properties:
+            unit: { type: string }
+            amount: { type: string }
+            satsPerUnit: { type: string }
+    Statement:
+      type: object
+      required: [entries, nextCursor]
+      properties:
+        entries:
+          type: array
+          items: { $ref: '#/components/schemas/StatementEntry' }
+        nextCursor: { type: [string, 'null'] }
+
+    # ---------------------------------------------------------------- treasury
+    CreateDepositRequest:
+      type: object
+      additionalProperties: false
+      description: The service currently ignores unknown fields here rather than refusing them.
+      required: [amountSats]
+      properties:
+        amountSats: { $ref: '#/components/schemas/MoneyAmountInput' }
+    DepositInvoice:
+      type: object
+      required: [depositId, payRequest, expiresAt, amountSats, idempotentReplay]
+      properties:
+        depositId: { type: string, format: uuid }
+        payRequest:
+          type: string
+          description: "The Lightning invoice (assumed BOLT11): Not yet verified against the code"
+        expiresAt:
+          description: "Passed through from the deposit saga; type Not yet verified against the code"
+        amountSats:
+          description: "Passed through from the deposit saga; type (string or number) Not yet verified against the code"
+        idempotentReplay: { type: boolean }
+    Deposit:
+      type: object
+      required: [depositId, status, amountSats, createdAt, updatedAt]
+      properties:
+        depositId: { type: string, format: uuid }
+        status: { type: string, enum: [PAID, FAILED, PENDING] }
+        amountSats: { $ref: '#/components/schemas/Sats' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    WithdrawalRequest:
+      type: object
+      additionalProperties: false
+      description: The service currently ignores unknown fields here rather than refusing them.
+      required: [amountSats, bolt11]
+      properties:
+        amountSats: { $ref: '#/components/schemas/MoneyAmountInput', description: Net amount; must equal the invoice amount. }
+        bolt11: { type: string, description: A Lightning invoice with an amount. }
+    WithdrawalStatus:
+      type: string
+      enum: [REQUESTED, PAYING, PAID, FAILED, REJECTED, CANCELLED]
+    Withdrawal:
+      type: object
+      required: [withdrawalId, status, netSats, feeSats, reserveSats, heldSats, idempotencyKey, requestedAt, reviewedAt, reviewNote, failure]
+      properties:
+        withdrawalId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/WithdrawalStatus' }
+        netSats: { $ref: '#/components/schemas/Sats' }
+        feeSats: { $ref: '#/components/schemas/Sats', description: '`TRANSACTION_FIXED_FEE` (default 1).' }
+        reserveSats: { $ref: '#/components/schemas/Sats', description: Routing reserve. }
+        heldSats: { $ref: '#/components/schemas/Sats', description: 'Held amount while `REQUESTED`; `"0"` otherwise.' }
+        idempotencyKey: { type: string }
+        requestedAt: { type: string, format: date-time }
+        reviewedAt: { type: [string, 'null'], format: date-time }
+        reviewNote: { type: [string, 'null'] }
+        failure: { type: [string, 'null'] }
+
+    # ---------------------------------------------------------------- reconciliation
+    Reconciliation:
+      type: object
+      required: [checkedAt, ok, balanceSats, depositedSats, withdrawnSats, platformFeesSats, otherInSats, otherOutSats]
+      properties:
+        checkedAt: { type: string, format: date-time }
+        ok: { type: boolean }
+        balanceSats: { $ref: '#/components/schemas/Sats' }
+        depositedSats: { $ref: '#/components/schemas/Sats' }
+        withdrawnSats: { $ref: '#/components/schemas/Sats' }
+        platformFeesSats: { $ref: '#/components/schemas/Sats' }
+        otherInSats: { $ref: '#/components/schemas/Sats' }
+        otherOutSats: { $ref: '#/components/schemas/Sats' }
+
+    # ---------------------------------------------------------------- fees
+    FeeKey:
+      type: string
+      enum: [buyBps, sellBps, winBps, limitBuyBps, limitSellBps]
+    PartnerFees:
+      type: object
+      required: [buyBps, sellBps, winBps, limitBuyBps, limitSellBps]
+      properties:
+        buyBps: { $ref: '#/components/schemas/Bps' }
+        sellBps: { $ref: '#/components/schemas/Bps' }
+        winBps: { $ref: '#/components/schemas/Bps' }
+        limitBuyBps: { $ref: '#/components/schemas/Bps' }
+        limitSellBps: { $ref: '#/components/schemas/Bps' }
+    FeesInput:
+      type: object
+      additionalProperties: false
+      description: Only the keys given are used. Caps buy 200, sell 200, win 100, limitBuy 500, limitSell 500.
+      properties:
+        buyBps: { type: integer, minimum: 0, maximum: 200 }
+        sellBps: { type: integer, minimum: 0, maximum: 200 }
+        winBps: { type: integer, minimum: 0, maximum: 100 }
+        limitBuyBps: { type: integer, minimum: 0, maximum: 500 }
+        limitSellBps: { type: integer, minimum: 0, maximum: 500 }
+    SetFeeDefaultsRequest:
+      type: object
+      additionalProperties: false
+      description: Whole basis points, or `null` to clear the partner's setting.
+      minProperties: 1
+      properties:
+        buyBps: { type: [integer, 'null'], minimum: 0, maximum: 200 }
+        sellBps: { type: [integer, 'null'], minimum: 0, maximum: 200 }
+        winBps: { type: [integer, 'null'], minimum: 0, maximum: 100 }
+        limitBuyBps: { type: [integer, 'null'], minimum: 0, maximum: 500 }
+        limitSellBps: { type: [integer, 'null'], minimum: 0, maximum: 500 }
+    FeeDefaults:
+      type: object
+      required: [fees, overrides, predyxDefaults]
+      properties:
+        fees: { $ref: '#/components/schemas/PartnerFees', description: Effective defaults. }
+        overrides:
+          type: object
+          description: Only the keys the partner set.
+          additionalProperties: false
+          properties:
+            buyBps: { $ref: '#/components/schemas/Bps' }
+            sellBps: { $ref: '#/components/schemas/Bps' }
+            winBps: { $ref: '#/components/schemas/Bps' }
+            limitBuyBps: { $ref: '#/components/schemas/Bps' }
+            limitSellBps: { $ref: '#/components/schemas/Bps' }
+        predyxDefaults:
+          $ref: '#/components/schemas/PartnerFees'
+          description: '`{ buyBps: 35, sellBps: 45, winBps: 20, limitBuyBps: 0, limitSellBps: 0 }`.'
+    PlatformFees:
+      type: object
+      required: [feeShareBps, tradeFeeBps, tradeFeeFixedSats, depositFeeBps]
+      properties:
+        feeShareBps: { type: integer, minimum: 0, maximum: 10000, description: "Predyx's share of every fee in the partner's markets." }
+        tradeFeeBps: { type: integer, minimum: 0, maximum: 500, description: Taken from the treasury per trade. }
+        tradeFeeFixedSats: { $ref: '#/components/schemas/Sats', description: Fixed sats per trade from the treasury (max 1000). }
+        depositFeeBps: { type: integer, minimum: 0, maximum: 1000 }
+
+    # ---------------------------------------------------------------- markets
+    MarketType:
+      type: string
+      enum: [binary, multiple]
+    MarketPricing:
+      type: string
+      enum: [lmsr, clob, hybrid]
+    MarketStatus:
+      type: string
+      enum: [pending, open, paused, closed, resolved]
+      description: resolved if resolved; closed if past end time; open if active; paused if it was open before; else pending.
+    PartnerOutcome:
+      type: object
+      required: [outcomeId, title, imageUrl, frozen]
+      properties:
+        outcomeId: { type: string, format: uuid, description: 'Multiple markets: the "candidate wins" side.' }
+        noOutcomeId: { type: string, format: uuid, description: 'Multiple markets only: the "candidate does not win" side.' }
+        title: { type: string }
+        imageUrl: { type: [string, 'null'] }
+        frozen: { type: boolean, description: Trading on this outcome/candidate is stopped (frozen or eliminated). }
+    PartnerMarket:
+      type: object
+      required: [marketId, title, description, imageUrl, categories, type, pricing, status, endTime, createdAt, outcomes, winningOutcomeId, volumeSats, traderCount, fees]
+      properties:
+        marketId: { type: string, format: uuid }
+        title: { type: string }
+        description: { type: [string, 'null'] }
+        imageUrl: { type: [string, 'null'] }
+        categories:
+          type: array
+          items: { type: string }
+        type: { $ref: '#/components/schemas/MarketType' }
+        pricing: { $ref: '#/components/schemas/MarketPricing' }
+        status: { $ref: '#/components/schemas/MarketStatus' }
+        endTime: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+        outcomes:
+          type: array
+          items: { $ref: '#/components/schemas/PartnerOutcome' }
+        winningOutcomeId: { type: [string, 'null'] }
+        volumeSats: { $ref: '#/components/schemas/Sats' }
+        traderCount: { type: integer }
+        fees: { $ref: '#/components/schemas/PartnerFees' }
+    CreatedMarket:
+      allOf:
+        - $ref: '#/components/schemas/PartnerMarket'
+        - type: object
+          required: [funded]
+          properties:
+            funded:
+              type: boolean
+              description: Always `true` for clob; for LMSR `true` once the liquidity was paid from the partner balance.
+    MarketList:
+      type: object
+      required: [markets, nextCursor]
+      properties:
+        markets:
+          type: array
+          items: { $ref: '#/components/schemas/PartnerMarket' }
+        nextCursor: { type: [string, 'null'] }
+    OutcomeInput:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title: { type: string, maxLength: 120, description: Unique within the market (case-insensitive). }
+        imageUrl: { type: string, maxLength: 2000, pattern: '^https://' }
+    CreateMarketRequest:
+      type: object
+      additionalProperties: false
+      required: [title, outcomes, endTime]
+      properties:
+        title: { type: string, maxLength: 200 }
+        description: { type: string, maxLength: 10000 }
+        imageUrl: { type: string, maxLength: 2000, pattern: '^https://' }
+        categories:
+          type: array
+          maxItems: 10
+          description: Missing or empty -> `["question"]`.
+          items: { type: string, pattern: '^[a-z0-9-]{1,40}$' }
+        type:
+          $ref: '#/components/schemas/MarketType'
+          default: binary
+        pricing:
+          $ref: '#/components/schemas/MarketPricing'
+          default: lmsr
+        outcomes:
+          type: array
+          minItems: 2
+          maxItems: 50
+          description: 'binary: exactly 2; multiple: 2-50.'
+          items: { $ref: '#/components/schemas/OutcomeInput' }
+        endTime: { type: string, format: date-time, description: In the future. }
+        liquiditySats:
+          type: [string, integer]
+          pattern: '^[1-9]\d{0,12}$'
+          minimum: 1
+          description: Required for lmsr / hybrid (paid from the partner balance); `400` for clob.
+        initialProbabilities:
+          type: array
+          description: One per outcome, same order, each 0 < p < 1, summing to 1 (+/-1e-6). Defaults to equal odds.
+          items: { $ref: '#/components/schemas/Probability' }
+        fees: { $ref: '#/components/schemas/FeesInput' }
+    UpdateMarketRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: Further edit rules live in the core creator service (Not yet verified against the code).
+      properties:
+        title: { type: string }
+        description: { type: string }
+        imageUrl: { type: string }
+        categories:
+          type: array
+          items: { type: string }
+        endTime: { type: string, format: date-time }
+        fees:
+          $ref: '#/components/schemas/FeesInput'
+          minProperties: 1
+    TradingState:
+      type: object
+      required: [marketId, status, pausesLeftToday, resumesLeftToday]
+      properties:
+        marketId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/MarketStatus' }
+        pausesLeftToday: { type: integer, minimum: 0 }
+        resumesLeftToday: { type: integer, minimum: 0 }
+    MarketTrade:
+      type: object
+      required: [tradeId, side, outcomeId, externalUserId, amountSats, shares, price, createdAt]
+      properties:
+        tradeId: { type: string }
+        side: { $ref: '#/components/schemas/Side' }
+        outcomeId: { type: [string, 'null'] }
+        externalUserId: { type: [string, 'null'], description: '`null` when the trader is not one of the partner''s sub-users.' }
+        amountSats: { $ref: '#/components/schemas/Sats' }
+        shares: { type: [string, 'null'], description: Shares as a decimal string. }
+        price: { type: [number, 'null'] }
+        createdAt: { type: string, format: date-time }
+    MarketTradeList:
+      type: object
+      required: [trades, nextCursor]
+      properties:
+        trades:
+          type: array
+          items: { $ref: '#/components/schemas/MarketTrade' }
+        nextCursor: { type: [string, 'null'] }
+    MarketPnl:
+      type: object
+      required: [marketId, range, since, volumeSats, traderCount, tradeCount, volumeSeries, tradeCountSeries]
+      properties:
+        marketId: { type: string }
+        range: { type: string, enum: [daily, weekly, monthly, yearly] }
+        since: { type: string, format: date-time }
+        volumeSats: { $ref: '#/components/schemas/Sats' }
+        traderCount: { type: integer }
+        tradeCount: { type: integer }
+        volumeSeries:
+          type: array
+          items:
+            type: object
+            required: [day, volumeSats]
+            properties:
+              day: { type: string, description: "Day label from the core; format Not yet verified against the code" }
+              volumeSats: { $ref: '#/components/schemas/Sats' }
+        tradeCountSeries:
+          type: array
+          items:
+            type: object
+            required: [day, tradeCount]
+            properties:
+              day: { type: string, description: "Day label from the core; format Not yet verified against the code" }
+              tradeCount: { type: integer }
+
+    # ---------------------------------------------------------------- resolution
+    OutcomeActionRequest:
+      type: object
+      additionalProperties: false
+      required: [outcomeId]
+      properties:
+        outcomeId: { type: string, description: The candidate's outcomeId or noOutcomeId. }
+    ResolveRequest:
+      type: object
+      additionalProperties: false
+      required: [winningOutcomeId]
+      properties:
+        winningOutcomeId: { type: string }
+    ResolveResult:
+      type: object
+      required: [marketId, resolved, winningOutcomeId]
+      properties:
+        marketId: { type: string }
+        resolved: { type: boolean, const: true }
+        winningOutcomeId: { type: string }
+    EliminateResult:
+      type: object
+      required: [marketId, eliminated]
+      properties:
+        marketId: { type: string }
+        eliminated: { type: string, description: The candidate's outcomeId ("wins" row). }
+    FreezeResult:
+      type: object
+      required: [marketId, outcomeId, frozen]
+      properties:
+        marketId: { type: string }
+        outcomeId: { type: string }
+        frozen: { type: boolean }
+    VoidResult:
+      type: object
+      required: [marketId, voided]
+      properties:
+        marketId: { type: string }
+        voided: { type: boolean, const: true }
+    CollectResult:
+      type: object
+      required: [marketId, collectedSats]
+      properties:
+        marketId: { type: string }
+        collectedSats: { $ref: '#/components/schemas/Sats' }
+    SettlementScenario:
+      type: object
+      required: [outcomeId, partnerReceivesSats, partnerResultSats, paidToUsersSats, shortfall]
+      properties:
+        outcomeId:
+          type: [string, 'null']
+          description: "Matched by outcome title; correct ids for multiple markets: Not yet verified against the code"
+        partnerReceivesSats: { $ref: '#/components/schemas/NullableSats' }
+        partnerResultSats: { $ref: '#/components/schemas/NullableSats', description: Received minus the liquidity put in. }
+        paidToUsersSats: { $ref: '#/components/schemas/NullableSats' }
+        shortfall: { type: boolean }
+    SettlementPreview:
+      type: object
+      required: [marketId, available]
+      description: When `available` is false only `marketId`, `available` and `reason` are present.
+      properties:
+        marketId: { type: string }
+        available: { type: boolean }
+        reason: { type: string, description: Only when `available` is false. }
+        computedAt:
+          description: "Passed through from the core; type Not yet verified against the code"
+        marketBalanceSats: { $ref: '#/components/schemas/NullableSats' }
+        liquiditySats: { $ref: '#/components/schemas/NullableSats' }
+        boughtSats: { $ref: '#/components/schemas/NullableSats' }
+        soldSats: { $ref: '#/components/schemas/NullableSats' }
+        tradeCount: { type: integer }
+        tradingFeesSats: { $ref: '#/components/schemas/NullableSats' }
+        ifResolvedNow:
+          type: array
+          items: { $ref: '#/components/schemas/SettlementScenario' }
+
+    # ---------------------------------------------------------------- prices
+    OutcomePrice:
+      type: object
+      required: [outcomeId, price]
+      properties:
+        outcomeId: { type: string }
+        price: { type: [number, 'null'] }
+        noOutcomeId: { type: string, description: Multiple markets only. }
+        noPrice: { type: [number, 'null'], description: Multiple markets only. }
+    MarketPrices:
+      type: object
+      required: [marketId, outcomes, updatedAt]
+      properties:
+        marketId: { type: string }
+        outcomes:
+          type: array
+          items: { $ref: '#/components/schemas/OutcomePrice' }
+        updatedAt: { type: [string, 'null'], format: date-time }
+    ChartPoint:
+      type: object
+      required: [outcomeId, time, price, open, high, low, close]
+      properties:
+        outcomeId: { type: string }
+        time: { type: integer, description: Unix seconds. }
+        price: { type: number }
+        open: { type: number }
+        high: { type: number }
+        low: { type: number }
+        close: { type: number }
+    MarketChart:
+      type: object
+      required: [marketId, period, points]
+      properties:
+        marketId: { type: string }
+        period: { type: string, enum: ['15m', '1d', '1w', '1m', '1y', all] }
+        points:
+          type: array
+          items: { $ref: '#/components/schemas/ChartPoint' }
+    BookLevel:
+      type: object
+      required: [price, shares]
+      properties:
+        price: { type: number }
+        shares: { type: number }
+    OrderBook:
+      type: object
+      required: [marketId, outcomeId, bids, asks, sequence]
+      properties:
+        marketId: { type: string }
+        outcomeId: { type: string }
+        bids:
+          type: array
+          items: { $ref: '#/components/schemas/BookLevel' }
+        asks:
+          type: array
+          items: { $ref: '#/components/schemas/BookLevel' }
+        sequence: { type: number }
+
+    # ---------------------------------------------------------------- trading
+    TradeRequest:
+      type: object
+      additionalProperties: false
+      required: [externalUserId, marketId, outcomeId, side]
+      properties:
+        externalUserId: { type: string }
+        marketId: { type: string }
+        outcomeId: { type: string, description: 'Multiple markets: outcomeId ("wins") or noOutcomeId ("does not win").' }
+        side: { $ref: '#/components/schemas/Side' }
+        amountSats:
+          type: [string, integer]
+          pattern: '^[1-9]\d{0,12}$'
+          minimum: 1
+          description: Buy only (required for a buy, refused on a sell).
+        shares:
+          type: number
+          exclusiveMinimum: 0
+          description: Sell only (required for a sell, refused on a buy).
+        maxSlippageBps:
+          type: integer
+          minimum: 0
+          maximum: 500
+          description: "Worst-price cap. Default 200 per the code comment; the core default is Not yet verified against the code"
+    OrderRequest:
+      type: object
+      additionalProperties: false
+      required: [externalUserId, marketId, outcomeId, side, type, shares]
+      properties:
+        externalUserId: { type: string }
+        marketId: { type: string }
+        outcomeId: { type: string }
+        side: { $ref: '#/components/schemas/Side' }
+        type: { type: string, enum: [limit, stop] }
+        shares: { type: number, exclusiveMinimum: 0 }
+        price:
+          $ref: '#/components/schemas/Probability'
+          description: Required for limit and stop-limit orders; refused on stop-market.
+        stopPrice:
+          $ref: '#/components/schemas/Probability'
+          description: Stop orders only (required).
+        stopType:
+          type: string
+          enum: [limit, market]
+          default: limit
+          description: Stop orders only.
+        timeInForce: { type: string, enum: [gtc, ioc, fok, gtd] }
+        expiresAt: { type: string, format: date-time, description: 'Required with, and only with, `timeInForce: "gtd"`.' }
+        postOnly: { type: boolean }
+    OrderRejection:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, description: "Core rejection code; values Not yet verified against the code" }
+        message: { type: string }
+    PartnerOrder:
+      type: object
+      required: [orderId, status, type, side, marketId, outcomeId, shares, amountSats, price, stopPrice, filledShares, averagePrice, proceedsSats, rejection, createdAt]
+      properties:
+        orderId: { type: string }
+        status: { type: string, description: "The core status in lower case; possible values Not yet verified against the code" }
+        type: { type: string, enum: [market, limit, stop] }
+        side: { $ref: '#/components/schemas/Side' }
+        marketId: { type: string }
+        outcomeId: { type: [string, 'null'] }
+        shares: { type: [number, 'null'] }
+        amountSats: { $ref: '#/components/schemas/NullableSats' }
+        price: { type: [number, 'null'] }
+        stopPrice: { type: [number, 'null'] }
+        filledShares: { type: [number, 'null'] }
+        averagePrice: { type: [number, 'null'] }
+        proceedsSats: { $ref: '#/components/schemas/NullableSats' }
+        rejection:
+          oneOf:
+            - $ref: '#/components/schemas/OrderRejection'
+            - type: 'null'
+        createdAt: { type: [string, 'null'], format: date-time }
+    OrderList:
+      type: object
+      required: [orders]
+      properties:
+        orders:
+          type: array
+          items: { $ref: '#/components/schemas/PartnerOrder' }
+    PlacementResult:
+      type: object
+      required: [accepted, order]
+      properties:
+        accepted: { type: boolean, description: '`true` when the core answered 202.' }
+        order: { $ref: '#/components/schemas/PartnerOrder' }
+    CancelOrderResult:
+      type: object
+      required: [orderId, cancelled, refundSats]
+      properties:
+        orderId: { type: string }
+        cancelled: { type: boolean }
+        refundSats: { $ref: '#/components/schemas/NullableSats' }
+
+    # ---------------------------------------------------------------- webhook settings
+    Webhook:
+      type: object
+      required: [url, enabled, disabledReason, failingSince, lastError, signingPublicKey]
+      properties:
+        url: { type: [string, 'null'], format: uri }
+        enabled: { type: boolean }
+        disabledReason:
+          type: [string, 'null']
+          description: e.g. `turned off by the partner`, `failing for 24 hours`.
+        failingSince: { type: [string, 'null'], format: date-time }
+        lastError: { type: [string, 'null'] }
+        signingPublicKey:
+          type: [string, 'null']
+          description: "Predyx's Ed25519 webhook signing public key; its format (PEM or other) is Not yet verified against the code"
+    SetWebhookRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        url: { type: string, format: uri, maxLength: 500, pattern: '^https://' }
+        enabled: { type: boolean }
+    WebhookDelivery:
+      type: object
+      required: [eventId, cursor, attempt, ok, statusCode, error, durationMs, at]
+      properties:
+        eventId: { type: string }
+        cursor: { type: string }
+        attempt: { type: integer }
+        ok: { type: boolean }
+        statusCode: { type: [integer, 'null'] }
+        error: { type: [string, 'null'], maxLength: 300 }
+        durationMs: { type: integer }
+        at: { type: string, format: date-time }
+    WebhookDeliveryList:
+      type: object
+      required: [deliveries]
+      properties:
+        deliveries:
+          type: array
+          items: { $ref: '#/components/schemas/WebhookDelivery' }
+
+    # ---------------------------------------------------------------- events
+    EventType:
+      type: string
+      enum:
+        - balance.allocated
+        - balance.deallocated
+        - trade.filled
+        - trade.rejected
+        - payout.credited
+        - partner.deposit.completed
+        - partner.withdraw.completed
+        - partner.withdraw.failed
+        - market.resolved
+        - market.voided
+        - market.candidate_eliminated
+        - limit.exceeded
+        - partner.status.changed
+        - partner.key.added
+        - partner.key.revoked
+        - partner.key.expiring
+        - partner.publishable_key.added
+        - partner.publishable_key.revoked
+        - user.frozen
+        - user.unfrozen
+        - partner.limit.changed
+        - partner.platform_fee.changed
+        - webhook.disabled
+    EventBase:
+      type: object
+      required: [eventId, cursor, type, occurredAt, data]
+      properties:
+        eventId:
+          type: string
+          pattern: '^evt_[0-9a-f]{24}$'
+          description: Stable per source; deduplicate on it (delivery is at least once).
+        cursor: { type: string, pattern: '^\d{1,19}$', description: Increasing per partner. }
+        type: { $ref: '#/components/schemas/EventType' }
+        occurredAt: { type: string, format: date-time }
+        data: { type: object }
+    PartnerEvent:
+      description: One partner event; `data` depends on `type`.
+      oneOf:
+        - $ref: '#/components/schemas/BalanceAllocatedEvent'
+        - $ref: '#/components/schemas/BalanceDeallocatedEvent'
+        - $ref: '#/components/schemas/TradeFilledEvent'
+        - $ref: '#/components/schemas/TradeRejectedEvent'
+        - $ref: '#/components/schemas/PayoutCreditedEvent'
+        - $ref: '#/components/schemas/DepositCompletedEvent'
+        - $ref: '#/components/schemas/WithdrawCompletedEvent'
+        - $ref: '#/components/schemas/WithdrawFailedEvent'
+        - $ref: '#/components/schemas/MarketResolvedEvent'
+        - $ref: '#/components/schemas/MarketVoidedEvent'
+        - $ref: '#/components/schemas/CandidateEliminatedEvent'
+        - $ref: '#/components/schemas/LimitExceededEvent'
+        - $ref: '#/components/schemas/PartnerStatusChangedEvent'
+        - $ref: '#/components/schemas/KeyAddedEvent'
+        - $ref: '#/components/schemas/KeyRevokedEvent'
+        - $ref: '#/components/schemas/KeyExpiringEvent'
+        - $ref: '#/components/schemas/PublishableKeyAddedEvent'
+        - $ref: '#/components/schemas/PublishableKeyRevokedEvent'
+        - $ref: '#/components/schemas/UserFrozenEvent'
+        - $ref: '#/components/schemas/UserUnfrozenEvent'
+        - $ref: '#/components/schemas/PartnerLimitChangedEvent'
+        - $ref: '#/components/schemas/PlatformFeeChangedEvent'
+        - $ref: '#/components/schemas/WebhookDisabledEvent'
+      discriminator:
+        propertyName: type
+        mapping:
+          balance.allocated: '#/components/schemas/BalanceAllocatedEvent'
+          balance.deallocated: '#/components/schemas/BalanceDeallocatedEvent'
+          trade.filled: '#/components/schemas/TradeFilledEvent'
+          trade.rejected: '#/components/schemas/TradeRejectedEvent'
+          payout.credited: '#/components/schemas/PayoutCreditedEvent'
+          partner.deposit.completed: '#/components/schemas/DepositCompletedEvent'
+          partner.withdraw.completed: '#/components/schemas/WithdrawCompletedEvent'
+          partner.withdraw.failed: '#/components/schemas/WithdrawFailedEvent'
+          market.resolved: '#/components/schemas/MarketResolvedEvent'
+          market.voided: '#/components/schemas/MarketVoidedEvent'
+          market.candidate_eliminated: '#/components/schemas/CandidateEliminatedEvent'
+          limit.exceeded: '#/components/schemas/LimitExceededEvent'
+          partner.status.changed: '#/components/schemas/PartnerStatusChangedEvent'
+          partner.key.added: '#/components/schemas/KeyAddedEvent'
+          partner.key.revoked: '#/components/schemas/KeyRevokedEvent'
+          partner.key.expiring: '#/components/schemas/KeyExpiringEvent'
+          partner.publishable_key.added: '#/components/schemas/PublishableKeyAddedEvent'
+          partner.publishable_key.revoked: '#/components/schemas/PublishableKeyRevokedEvent'
+          user.frozen: '#/components/schemas/UserFrozenEvent'
+          user.unfrozen: '#/components/schemas/UserUnfrozenEvent'
+          partner.limit.changed: '#/components/schemas/PartnerLimitChangedEvent'
+          partner.platform_fee.changed: '#/components/schemas/PlatformFeeChangedEvent'
+          webhook.disabled: '#/components/schemas/WebhookDisabledEvent'
+    EventList:
+      type: object
+      required: [events, nextCursor, hasMore]
+      properties:
+        events:
+          type: array
+          items: { $ref: '#/components/schemas/PartnerEvent' }
+        nextCursor: { type: string, description: "The last event's cursor, or the `after` sent when there are no events." }
+        hasMore: { type: boolean }
+    WebhookEvent:
+      type: object
+      description: |
+        Webhook body: one event, fields in the order `id, type, occurredAt, cursor, data`. `id`
+        is the `eventId` of `GET /v1/events`; `data` is the same as `PartnerEvent.data` for the
+        same `type` (see the `*EventData` schemas).
+      required: [id, type, occurredAt, cursor, data]
+      properties:
+        id: { type: string, pattern: '^evt_[0-9a-f]{24}$' }
+        type: { $ref: '#/components/schemas/EventType' }
+        occurredAt: { type: string, format: date-time }
+        cursor: { type: string, pattern: '^\d{1,19}$' }
+        data: { type: object }
+
+    # per-type event envelopes
+    BalanceAllocatedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventBase'
+        - properties:
+            type: { const: balance.allocated }
+            data: { $ref: '#/components/schemas/BalanceMoveEventData' }
+    BalanceDeallocatedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventBase'
+        - properties:
+            type: { const: balance.deallocated }
+            data: { $ref: '#/components/schemas/BalanceMoveEventData' }
+    TradeFilledEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventBase'
+        - properties:
+            type: { const: trade.filled }
+            data: { $ref: '#/components/schemas/TradeFilledEventData' }
+    TradeRejectedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventBase'
+        - properties:
+            type: { const: trade.rejected }
+            data: { $ref: '#/components/schemas/TradeRejectedEventData' }
+    PayoutCreditedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventBase'
+        - properties:
+            type: { const: payout.credited }
+            data: { $ref: '#/components/schemas/PayoutCreditedEventData' }
+    DepositCompletedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventBase'
+        - properties:
+            type: { const: partner.deposit.completed }
+            data: { $ref: '#/components/schemas/DepositCompletedEventData' }
+    WithdrawCompletedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventBase'
+        - properties:
+            type: { const: partner.withdraw.completed }
+            data: { $ref: '#/components/schemas/WithdrawEventData' }
+    WithdrawFailedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventBase'
+        - properties:
+            type: { const: partner.withdraw.failed }
+            data: { $ref: '#/components/schemas/WithdrawFailedEventData' }
+    MarketResolvedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventBase'
+        - properties:
+            type: { const: market.resolved }
+            data: { $ref: '#/components/schemas/MarketResolvedEventData' }
+    MarketVoidedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventBase'
+        - properties:
+            type: { const: market.voided }
+            data: { $ref: '#/components/schemas/MarketVoidedEventData' }
+    CandidateEliminatedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventBase'
+        - properties:
+            type: { const: market.candidate_eliminated }
+            data: { $ref: '#/components/schemas/CandidateEliminatedEventData' }
+    LimitExceededEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventBase'
+        - properties:
+            type: { const: limit.exceeded }
+            data: { $ref: '#/components/schemas/LimitExceededEventData' }
+    PartnerStatusChangedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventBase'
+        - properties:
+            type: { const: partner.status.changed }
+            data: { $ref: '#/components/schemas/PartnerStatusChangedEventData' }
+    KeyAddedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventBase'
+        - properties:
+            type: { const: partner.key.added }
+            data: { $ref: '#/components/schemas/KeyAddedEventData' }
+    KeyRevokedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventBase'
+        - properties:
+            type: { const: partner.key.revoked }
+            data: { $ref: '#/components/schemas/KeyRevokedEventData' }
+    KeyExpiringEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventBase'
+        - properties:
+            type: { const: partner.key.expiring }
+            data: { $ref: '#/components/schemas/KeyExpiringEventData' }
+    PublishableKeyAddedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventBase'
+        - properties:
+            type: { const: partner.publishable_key.added }
+            data: { $ref: '#/components/schemas/PublishableKeyAddedEventData' }
+    PublishableKeyRevokedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventBase'
+        - properties:
+            type: { const: partner.publishable_key.revoked }
+            data: { $ref: '#/components/schemas/KeyRevokedEventData' }
+    UserFrozenEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventBase'
+        - properties:
+            type: { const: user.frozen }
+            data: { $ref: '#/components/schemas/UserFreezeEventData' }
+    UserUnfrozenEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventBase'
+        - properties:
+            type: { const: user.unfrozen }
+            data: { $ref: '#/components/schemas/UserFreezeEventData' }
+    PartnerLimitChangedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventBase'
+        - properties:
+            type: { const: partner.limit.changed }
+            data: { $ref: '#/components/schemas/PartnerLimitChangedEventData' }
+    PlatformFeeChangedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventBase'
+        - properties:
+            type: { const: partner.platform_fee.changed }
+            data: { $ref: '#/components/schemas/PlatformFeeChangedEventData' }
+    WebhookDisabledEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventBase'
+        - properties:
+            type: { const: webhook.disabled }
+            data: { $ref: '#/components/schemas/WebhookDisabledEventData' }
+
+    # per-type event data
+    AuditActor:
+      type: string
+      enum: [predyx, partner, system]
+      description: Who acted (audit events only).
+    BalanceMoveEventData:
+      type: object
+      description: '`PARTNER_ALLOCATE` / `PARTNER_DEALLOCATE`; one event per user.'
+      required: [externalUserId, amountSats, transactionId]
+      properties:
+        externalUserId: { type: string }
+        amountSats: { $ref: '#/components/schemas/Sats' }
+        transactionId: { type: string }
+    TradeFilledEventData:
+      type: object
+      description: '`BUY_SHARE`, `SELL_SHARE`, `LIMIT_FILL_SETTLE`; one event per user with a net movement.'
+      required: [externalUserId, marketId, side, kind, transactionId]
+      properties:
+        externalUserId: { type: string }
+        marketId: { type: string }
+        side: { $ref: '#/components/schemas/Side' }
+        kind: { type: string, enum: [market, limit] }
+        orderId: { type: string, description: Limit fills only. }
+        amountSats: { $ref: '#/components/schemas/Sats', description: Buys only. }
+        feeSats: { $ref: '#/components/schemas/Sats', description: 'Buys only, when known.' }
+        proceedsSats: { $ref: '#/components/schemas/Sats', description: Sells only. }
+        transactionId: { type: string }
+    TradeRejectedEventData:
+      type: object
+      description: Refund of a buy whose fee was taken and which then failed (`REVERSAL` of a market trade).
+      required: [externalUserId, side, refundedSats, transactionId, reversalOf]
+      properties:
+        externalUserId: { type: string }
+        side: { type: string, const: buy }
+        refundedSats: { $ref: '#/components/schemas/Sats' }
+        transactionId: { type: string }
+        reversalOf: { type: string }
+    PayoutCreditedEventData:
+      type: object
+      description: '`RESOLUTION_PAYOUT`; one event per user with a positive net.'
+      required: [externalUserId, marketId, amountSats, transactionId]
+      properties:
+        externalUserId: { type: string }
+        marketId: { type: string }
+        amountSats: { $ref: '#/components/schemas/Sats' }
+        transactionId: { type: string }
+    DepositCompletedEventData:
+      type: object
+      required: [amountSats, transactionId]
+      properties:
+        amountSats: { $ref: '#/components/schemas/Sats' }
+        transactionId: { type: string }
+    WithdrawEventData:
+      type: object
+      required: [withdrawalId, status, amountSats, feeSats]
+      properties:
+        withdrawalId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/WithdrawalStatus' }
+        amountSats: { $ref: '#/components/schemas/Sats', description: Net amount. }
+        feeSats: { $ref: '#/components/schemas/Sats' }
+    WithdrawFailedEventData:
+      allOf:
+        - $ref: '#/components/schemas/WithdrawEventData'
+        - type: object
+          description: '`status` is `FAILED`, `REJECTED` or `CANCELLED`.'
+          required: [reason]
+          properties:
+            reason: { type: [string, 'null'], description: '`failure`, or `reviewNote`, or null.' }
+    MarketResolvedEventData:
+      type: object
+      required: [marketId, winningOutcomeId]
+      properties:
+        marketId: { type: string }
+        winningOutcomeId: { type: string }
+    MarketVoidedEventData:
+      type: object
+      required: [marketId]
+      properties:
+        marketId: { type: string }
+    CandidateEliminatedEventData:
+      type: object
+      required: [marketId, outcomeId]
+      properties:
+        marketId: { type: string }
+        outcomeId: { type: string }
+    LimitExceededEventData:
+      type: object
+      description: At most one event per partner and limit every 10 minutes.
+      required: [limit, message]
+      properties:
+        limit: { type: string, description: 'Limit key in lower case, e.g. `max_allocate_sats`.' }
+        message: { type: string }
+    PartnerStatusChangedEventData:
+      type: object
+      required: [from, to, reason, by]
+      properties:
+        from: { type: [string, 'null'] }
+        to: { type: [string, 'null'] }
+        reason: { type: [string, 'null'] }
+        by: { $ref: '#/components/schemas/AuditActor' }
+    KeyAddedEventData:
+      type: object
+      required: [keyId, by]
+      properties:
+        keyId: { type: string }
+        scopes:
+          type: array
+          items: { type: string, enum: [trade, balances, markets, resolve] }
+        expiresAt: { type: [string, 'null'], description: "Copied from the audit details; format Not yet verified against the code" }
+        by: { $ref: '#/components/schemas/AuditActor' }
+    KeyRevokedEventData:
+      type: object
+      required: [keyId, by]
+      properties:
+        keyId: { type: string }
+        by: { $ref: '#/components/schemas/AuditActor' }
+    KeyExpiringEventData:
+      type: object
+      description: Daily 06:00 check, once per key and date, for keys expiring within 7 days. No `by`.
+      required: [keyId, expiresAt]
+      properties:
+        keyId: { type: string }
+        expiresAt: { type: string, format: date-time }
+    PublishableKeyAddedEventData:
+      type: object
+      required: [keyId, by]
+      properties:
+        keyId: { type: string }
+        allowedOrigins:
+          type: array
+          items: { type: string }
+        by: { $ref: '#/components/schemas/AuditActor' }
+    UserFreezeEventData:
+      type: object
+      required: [externalUserId, by]
+      properties:
+        externalUserId: { type: string }
+        by: { $ref: '#/components/schemas/AuditActor' }
+    PartnerLimitChangedEventData:
+      type: object
+      description: Only the partner's own limit changes (global changes are not sent).
+      required: [limit, from, to, by]
+      properties:
+        limit: { type: string, description: 'Limit key, e.g. `max_allocate_sats`.' }
+        from: { description: "Previous value or null; type Not yet verified against the code" }
+        to: { description: "New value; type Not yet verified against the code" }
+        by: { $ref: '#/components/schemas/AuditActor' }
+    PlatformFeeChangedEventData:
+      type: object
+      description: A partner-specific Predyx fee setting changed.
+      required: [setting, from, to, by]
+      properties:
+        setting: { type: string }
+        from: { description: "Previous value or null; type Not yet verified against the code" }
+        to: { description: "New value; type Not yet verified against the code" }
+        by: { $ref: '#/components/schemas/AuditActor' }
+    WebhookDisabledEventData:
+      type: object
+      required: [by]
+      properties:
+        reason: { type: string }
+        lastError: { type: [string, 'null'] }
+        by: { $ref: '#/components/schemas/AuditActor' }

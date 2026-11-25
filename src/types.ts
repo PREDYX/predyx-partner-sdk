@@ -1,0 +1,202 @@
+/**
+ * Partner contract types (bridge API v1). Amounts in sats are strings; times are ISO 8601.
+ * Source of truth: openapi/partner-api.v1.yaml and partner-gecis/03-partner-api.md.
+ * Responses not typed in detail here are returned as plain objects (`Json`).
+ */
+export type Sats = string;
+export type Json = Record<string, unknown>;
+
+export type Scope = 'balances' | 'markets' | 'trade' | 'resolve';
+
+export interface Balance {
+  availableSats: Sats;
+  lockedSats: Sats;
+  allocatedAvailableSats: Sats;
+  allocatedLockedSats: Sats;
+  marketsSats: Sats;
+  totalSats: Sats;
+  subUserCount: number;
+  [k: string]: unknown;
+}
+
+export interface SubUser {
+  externalUserId: string;
+  displayName: string | null;
+  status: 'ACTIVE' | 'FROZEN';
+  createdAt: string;
+  [k: string]: unknown;
+}
+
+export interface CreateUserRequest {
+  externalUserId: string;
+  displayName?: string;
+}
+
+export interface ListUsersQuery {
+  q?: string;
+  sort?: 'balance_desc' | 'balance_asc' | 'created_desc' | 'created_asc' | 'external_id_asc';
+  limit?: number;
+  cursor?: string;
+}
+
+export interface MoveRequest {
+  amountSats: Sats | number;
+  /** Informational: the amount in the partner's own unit, written to the statement. */
+  display?: { unit: string; amount: string; satsPerUnit: string };
+}
+
+export interface StatementQuery {
+  types?: string[];
+  from?: string;
+  to?: string;
+  limit?: number;
+  cursor?: string;
+}
+
+export interface WithdrawalRequest {
+  amountSats: Sats | number;
+  bolt11: string;
+}
+
+export type MarketType = 'binary' | 'multiple';
+export type Pricing = 'lmsr' | 'clob' | 'hybrid';
+export type MarketStatus = 'pending' | 'open' | 'paused' | 'closed' | 'resolved';
+
+/** The partner's own fees on a market, in basis points (0.35% = 35). */
+export interface PartnerFees {
+  buyBps: number;
+  sellBps: number;
+  winBps: number;
+  limitBuyBps: number;
+  limitSellBps: number;
+}
+
+export interface CreateMarketRequest {
+  title: string;
+  description?: string;
+  imageUrl?: string;
+  categories?: string[];
+  type?: MarketType;
+  pricing?: Pricing;
+  outcomes: Array<{ title: string; imageUrl?: string }>;
+  endTime: string;
+  liquiditySats?: Sats | number;
+  initialProbabilities?: number[];
+  fees?: Partial<PartnerFees>;
+}
+
+export interface UpdateMarketRequest {
+  title?: string;
+  description?: string;
+  imageUrl?: string;
+  categories?: string[];
+  endTime?: string;
+  fees?: Partial<PartnerFees>;
+}
+
+export interface PartnerOutcome {
+  outcomeId: string;
+  noOutcomeId?: string;
+  title: string;
+  imageUrl: string | null;
+  frozen: boolean;
+}
+
+export interface Market {
+  marketId: string;
+  title: string;
+  description: string | null;
+  imageUrl: string | null;
+  categories: string[];
+  type: MarketType;
+  pricing: Pricing;
+  status: MarketStatus;
+  endTime: string | null;
+  createdAt: string;
+  outcomes: PartnerOutcome[];
+  winningOutcomeId: string | null;
+  volumeSats: Sats;
+  traderCount: number;
+  fees: PartnerFees;
+}
+
+export interface FeeDefaults {
+  fees: PartnerFees;
+  overrides: Partial<PartnerFees>;
+  predyxDefaults: PartnerFees;
+}
+
+export interface PlatformFees {
+  feeShareBps: number;
+  tradeFeeBps: number;
+  tradeFeeFixedSats: Sats;
+  depositFeeBps: number;
+}
+
+export type TradeRequest =
+  | { externalUserId: string; marketId: string; outcomeId: string; side: 'buy'; amountSats: Sats | number; maxSlippageBps?: number }
+  | { externalUserId: string; marketId: string; outcomeId: string; side: 'sell'; shares: number; maxSlippageBps?: number };
+
+export interface OrderRequest {
+  externalUserId: string;
+  marketId: string;
+  outcomeId: string;
+  side: 'buy' | 'sell';
+  type: 'limit' | 'stop';
+  shares: number;
+  price?: number;
+  stopPrice?: number;
+  stopType?: 'limit' | 'market';
+  timeInForce?: 'gtc' | 'ioc' | 'fok' | 'gtd';
+  expiresAt?: string;
+  postOnly?: boolean;
+}
+
+export type PartnerEventType =
+  | 'balance.allocated'
+  | 'balance.deallocated'
+  | 'trade.filled'
+  | 'trade.rejected'
+  | 'payout.credited'
+  | 'partner.deposit.completed'
+  | 'partner.withdraw.completed'
+  | 'partner.withdraw.failed'
+  | 'market.resolved'
+  | 'market.voided'
+  | 'market.candidate_eliminated'
+  | 'limit.exceeded'
+  | 'partner.status.changed'
+  | 'partner.key.added'
+  | 'partner.key.revoked'
+  | 'partner.key.expiring'
+  | 'partner.publishable_key.added'
+  | 'partner.publishable_key.revoked'
+  | 'user.frozen'
+  | 'user.unfrozen'
+  | 'partner.limit.changed'
+  | 'partner.platform_fee.changed'
+  | 'webhook.disabled';
+
+export interface PartnerEvent {
+  eventId: string;
+  /** Pass as `after` to read on from this event. */
+  cursor: string;
+  type: PartnerEventType | string;
+  occurredAt: string;
+  data: Json;
+}
+
+export interface EventsPage {
+  events: PartnerEvent[];
+  nextCursor: string;
+  hasMore: boolean;
+}
+
+export interface WebhookConfig {
+  url: string | null;
+  enabled: boolean;
+  disabledReason: string | null;
+  failingSince: string | null;
+  lastError: string | null;
+  signingPublicKey: string | null;
+}
