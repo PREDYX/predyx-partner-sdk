@@ -1,0 +1,52 @@
+version: 2.1
+
+# partner-sdk: every push runs the unit tests, the route contract against bridge-auth's list,
+# the pack-and-install check, and level 1 e2e (partner-demo through the Docker bridge).
+# Context predyx-partner-repos: PARTNER_DEMO_REPO, BRIDGE_AUTH_REPO.
+
+jobs:
+  unit:
+    docker:
+      - image: cimg/node:22.19.0
+    steps:
+      - checkout
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run:
+          name: Route contract (needs bridge-auth's route list)
+          command: git clone --depth 1 "$BRIDGE_AUTH_REPO" ../bridge-auth && npm run test:contract
+      - run:
+          name: Pack, install into an empty folder, import
+          command: npm run test:pack
+
+  e2e_bridge_stub:
+    machine:
+      image: ubuntu-2404:current
+    steps:
+      - run:
+          name: Node 22
+          command: |
+            curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - >/dev/null
+            sudo apt-get install -y nodejs >/dev/null
+      - checkout:
+          path: ~/partner-sdk
+      - run:
+          name: partner-demo and bridge-auth next to it
+          command: |
+            git clone --depth 1 "$PARTNER_DEMO_REPO" ~/partner-demo
+            git clone --depth 1 "$BRIDGE_AUTH_REPO" ~/bridge-auth
+      - run:
+          name: Level 1 e2e with this SDK
+          working_directory: ~/partner-demo
+          command: scripts/install-sdk.sh ~/partner-sdk && scripts/e2e-bridge-stub.sh ~/bridge-auth
+      - store_test_results:
+          path: ~/partner-demo/results
+
+workflows:
+  verify:
+    jobs:
+      - unit:
+          context: [predyx-partner-repos]
+      - e2e_bridge_stub:
+          context: [predyx-partner-repos]
