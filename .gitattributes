@@ -1,0 +1,2 @@
+# The CLI shebang must stay LF on every checkout.
+bin/* text eol=lf
