@@ -22,4 +22,15 @@ describe('test mode', () => {
     bridge.freezeUser('alice');
     await assert.rejects(client.trades.create({ externalUserId: 'alice', marketId: m.marketId, outcomeId: m.outcomes[0]!.outcomeId, side: 'buy', amountSats: 10 }), (e: unknown) => e instanceof PredyxApiError && e.code === 'SUB_USER_FROZEN');
   });
+
+  it('createMany: one row per user; existing users come back with created=false', async () => {
+    const bridge = createTestBridge();
+    const client = new PredyxClient({ keyId: 'pk_000000000000000000000001', privateKey: generateKeyPair().privateKeyPem, fetch: bridge.fetch, retries: 0 });
+    await client.users.create({ externalUserId: 'bob' });
+    const r = await client.users.createMany([{ externalUserId: 'alice', displayName: 'Alice' }, { externalUserId: 'bob' }]);
+    assert.equal(r.created, 1);
+    assert.deepEqual(r.users.map((u) => [u.externalUserId, u.ok && u.created]), [['alice', true], ['bob', false]]);
+    await assert.rejects(client.users.createMany([{ externalUserId: 'x' }, { externalUserId: 'x' }]), (e: unknown) => e instanceof PredyxApiError && e.status === 400);
+    await assert.rejects(client.users.createMany([]), (e: unknown) => e instanceof PredyxApiError && e.status === 400);
+  });
 });

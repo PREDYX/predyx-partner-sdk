@@ -32,6 +32,16 @@ export interface CreateUserRequest {
   displayName?: string;
 }
 
+export type BatchCreateUserRow =
+  | { externalUserId: string; ok: true; created: boolean; displayName: string | null; status: 'ACTIVE' | 'FROZEN'; createdAt: string }
+  | { externalUserId: string; ok: false; error: { status: number; code: string | null; message: string } };
+
+export interface BatchCreateUsersResult {
+  users: BatchCreateUserRow[];
+  created: number;
+  failed: number;
+}
+
 export interface ListUsersQuery {
   q?: string;
   sort?: 'balance_desc' | 'balance_asc' | 'created_desc' | 'created_asc' | 'external_id_asc';

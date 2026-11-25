@@ -5,6 +5,7 @@ import { signRequest, toPrivateKey } from './signing.ts';
 import type {
   Balance,
   CreateMarketRequest,
+  BatchCreateUsersResult,
   CreateUserRequest,
   EventsPage,
   FeeDefaults,
@@ -131,6 +132,12 @@ export class PredyxClient {
 
   users = {
     create: (body: CreateUserRequest, o: { idempotencyKey?: string } = {}) => this.request<SubUser & { created: boolean }>('POST', '/v1/users', { body, idempotent: true, ...o }),
+    /**
+     * Up to 100 users in one call; existing ones come back with created=false, so the same batch
+     * can be retried. Each row says ok or carries that user's error.
+     */
+    createMany: (users: CreateUserRequest[], o: { idempotencyKey?: string } = {}) =>
+      this.request<BatchCreateUsersResult>('POST', '/v1/users/batch', { body: { users }, idempotent: true, ...o }),
     list: (q: ListUsersQuery = {}) => this.request<{ users: Json[]; nextCursor: string | null }>('GET', '/v1/users', { query: { q: q.q, sort: q.sort, limit: q.limit, cursor: q.cursor } }),
     get: (externalUserId: string) => this.request<Json>('GET', `/v1/users/${enc(externalUserId)}`),
     allocate: (externalUserId: string, body: MoveRequest, o: { idempotencyKey?: string } = {}) =>

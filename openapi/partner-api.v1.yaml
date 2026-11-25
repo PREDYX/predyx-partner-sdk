@@ -153,6 +153,49 @@ paths:
         '429': { $ref: '#/components/responses/RateLimited' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /v1/users/batch:
+    post:
+      tags: [users]
+      operationId: createUsers
+      summary: Create (or return) up to 100 sub-users
+      description: |
+        Same rules as `POST /v1/users` for each user. The list is checked as a whole first
+        (format, no duplicates); then every user gets its own row: `ok: true` with `created`, or
+        `ok: false` with that user's error (for example the sub-user limit). Existing users come
+        back with `created: false`, so the same batch can be sent again.
+      x-predyx-scope: balances
+      x-predyx-limit-class: write
+      x-predyx-idempotency: required
+      security:
+        - PredyxSignature: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [users]
+              additionalProperties: false
+              properties:
+                users:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items: { $ref: '#/components/schemas/CreateUserRequest' }
+      responses:
+        '201':
+          description: One row per user, in the order sent.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreateUsersResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
   /v1/users/{externalUserId}:
     parameters:
       - $ref: '#/components/parameters/ExternalUserIdPath'
@@ -1804,6 +1847,37 @@ components:
         status: { $ref: '#/components/schemas/UserStatus' }
         createdAt: { type: string, format: date-time }
         created: { type: boolean, description: '`true` for a new user, `false` for an existing one.' }
+    CreateUsersResponse:
+      type: object
+      required: [users, created, failed]
+      properties:
+        created: { type: integer, description: Users that are new. }
+        failed: { type: integer, description: Users that were refused. }
+        users:
+          type: array
+          items:
+            oneOf:
+              - type: object
+                required: [externalUserId, ok, created, displayName, status, createdAt]
+                properties:
+                  externalUserId: { type: string }
+                  ok: { const: true }
+                  created: { type: boolean }
+                  displayName: { type: [string, 'null'] }
+                  status: { $ref: '#/components/schemas/UserStatus' }
+                  createdAt: { type: string, format: date-time }
+              - type: object
+                required: [externalUserId, ok, error]
+                properties:
+                  externalUserId: { type: string }
+                  ok: { const: false }
+                  error:
+                    type: object
+                    required: [status, code, message]
+                    properties:
+                      status: { type: integer }
+                      code: { type: [string, 'null'] }
+                      message: { type: string }
     PartnerUser:
       type: object
       required: [externalUserId, displayName, status, availableSats, lockedSats, createdAt]

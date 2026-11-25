@@ -48,6 +48,21 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
       return { status: 200, body: { availableSats: treasury.toString(), lockedSats: '0', allocatedAvailableSats: allocated.toString(), allocatedLockedSats: '0', marketsSats: '0', totalSats: (treasury + allocated).toString(), subUserCount: users.size } };
     }
     if (a === 'users') {
+      if (method === 'POST' && b === 'batch' && !c) {
+        const list = Array.isArray(body?.users) ? body.users : null;
+        if (!list || list.length === 0 || list.length > 100) return err(400, 'BAD_REQUEST', 'users must be a list of 1-100 users');
+        const ids = list.map((x: { externalUserId?: unknown }) => String(x?.externalUserId ?? '').trim());
+        if (ids.some((id: string) => !/^[A-Za-z0-9._:-]{1,128}$/.test(id))) return err(400, 'BAD_REQUEST', 'externalUserId is invalid');
+        if (new Set(ids).size !== ids.length) return err(400, 'BAD_REQUEST', 'an externalUserId appears twice');
+        const rows = list.map((x: { displayName?: string }, i: number) => {
+          const id = ids[i]!;
+          const existing = users.get(id);
+          const u = existing ?? { externalUserId: id, displayName: x?.displayName ?? null, status: 'ACTIVE' as const, availableSats: 0n, createdAt: new Date().toISOString(), shares: new Map() };
+          if (!existing) users.set(id, u);
+          return { externalUserId: id, ok: true, created: !existing, displayName: u.displayName, status: u.status, createdAt: u.createdAt };
+        });
+        return { status: 201, body: { users: rows, created: rows.filter((r: { created: boolean }) => r.created).length, failed: 0 } };
+      }
       if (method === 'POST' && !b) {
         const id = String(body?.externalUserId ?? '').trim();
         if (!/^[A-Za-z0-9._:-]{1,128}$/.test(id)) return err(400, 'BAD_REQUEST', 'externalUserId is invalid');
