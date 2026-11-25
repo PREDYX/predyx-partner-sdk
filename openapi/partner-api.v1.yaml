@@ -1357,6 +1357,17 @@ paths:
         (`403 SUB_USER_FROZEN`). When site-wide trading is off the request is refused; that
         code is not yet verified against the code. The Idempotency-Key is passed to the order
         placement; its retry behaviour is not yet verified against the code.
+
+        A buy needs the sub-user's available balance: market buy `amountSats`, limit / stop buy the
+        sats the order locks (price x shares with the slippage reserve, plus fee; a stop-market buy
+        is reserved at 0.999). Too little -> `402 INSUFFICIENT_BALANCE` with `availableSats` and
+        `requiredSats`; nothing is placed and no invoice is created (sub-users cannot deposit:
+        allocate to them first). A retry with the same Idempotency-Key of a buy that already reached
+        order placement is not checked again.
+
+        Per sub-user limit on trades, orders and cancels (together): 5 per second, burst 10 by
+        default -> `429 SUB_USER_RATE_LIMITED` with `retryAfterMs`. The partner-level bridge
+        limit (`429 rate_limited`) applies on top.
       x-predyx-scope: trade
       x-predyx-limit-class: trade
       x-predyx-idempotency: required
@@ -1376,10 +1387,11 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PlacementResult' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '402': { $ref: '#/components/responses/InsufficientBalance' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '429': { $ref: '#/components/responses/RateLimited' }
+        '429': { $ref: '#/components/responses/TradeRateLimited' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /v1/orders:
@@ -1387,7 +1399,9 @@ paths:
       tags: [trading]
       operationId: placeOrder
       summary: Limit or stop order for a sub-user
-      description: Same common rules as `POST /v1/trades`.
+      description: |
+        Same common rules as `POST /v1/trades`, including `402 INSUFFICIENT_BALANCE` for a buy whose
+        locked amount exceeds the sub-user's balance and `429 SUB_USER_RATE_LIMITED`.
       x-predyx-scope: trade
       x-predyx-limit-class: trade
       x-predyx-idempotency: required
@@ -1407,10 +1421,11 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PlacementResult' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '402': { $ref: '#/components/responses/InsufficientBalance' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '429': { $ref: '#/components/responses/RateLimited' }
+        '429': { $ref: '#/components/responses/TradeRateLimited' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /v1/orders/{orderId}:
@@ -1426,7 +1441,8 @@ paths:
       summary: Cancel an open order
       description: |
         A frozen user may still cancel. The query string is part of the signed path. The
-        bridge requires an Idempotency-Key; the service does not use it.
+        bridge requires an Idempotency-Key; the service does not use it. Counts towards the
+        per sub-user limit (`429 SUB_USER_RATE_LIMITED`, see `POST /v1/trades`).
       x-predyx-scope: trade
       x-predyx-limit-class: trade
       x-predyx-idempotency: required
@@ -1449,7 +1465,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '429': { $ref: '#/components/responses/RateLimited' }
+        '429': { $ref: '#/components/responses/TradeRateLimited' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
 # ==================================================================== webhooks
@@ -1681,6 +1697,21 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/BridgeError' }
+    TradeRateLimited:
+      description: |
+        Either the bridge's partner limit (`{"error":"rate_limited"}`) or prediction-service's
+        per sub-user limit: `{"code":"SUB_USER_RATE_LIMITED","message":"...","retryAfterMs":200}`.
+      content:
+        application/json:
+          schema:
+            anyOf:
+              - $ref: '#/components/schemas/BridgeError'
+              - $ref: '#/components/schemas/SubUserRateLimitedError'
+    InsufficientBalance:
+      description: The sub-user's available balance is below what the buy needs. Nothing was placed.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/InsufficientBalanceError' }
     Unavailable:
       description: '`{"error":"temporarily_unavailable"}`: key store unreachable or bridge-auth failing (fail closed).'
       content:
@@ -1700,7 +1731,8 @@ components:
         code:
           type: string
           description: |
-            Codes seen in the code: `PARTNER_NOT_ACTIVE`, `SUB_USER_FROZEN`,
+            Codes seen in the code: `PARTNER_NOT_ACTIVE`, `SUB_USER_FROZEN`, `INSUFFICIENT_BALANCE` (402),
+            `SUB_USER_RATE_LIMITED` (429),
             `TREASURY_FUNDS_RESERVED`, `IDEMPOTENCY_KEY_REUSED`, and `PARTNER_LIMIT_<KEY>` for
             every partner limit (`MAX_SUB_USERS`, `MAX_OPEN_MARKETS`, `MAX_NEW_MARKETS_PER_DAY`,
             `MAX_MARKET_LIQUIDITY_SATS`, `MAX_ALLOCATE_SATS`, `MAX_ALLOCATE_DAILY_SATS`,
@@ -1760,6 +1792,21 @@ components:
             - ip_denied
             - rate_limited
             - temporarily_unavailable
+    InsufficientBalanceError:
+      type: object
+      required: [code, message, availableSats, requiredSats]
+      properties:
+        code: { type: string, const: INSUFFICIENT_BALANCE }
+        message: { type: string, example: The user does not have enough balance }
+        availableSats: { $ref: '#/components/schemas/Sats' }
+        requiredSats: { $ref: '#/components/schemas/Sats' }
+    SubUserRateLimitedError:
+      type: object
+      required: [code, message, retryAfterMs]
+      properties:
+        code: { type: string, const: SUB_USER_RATE_LIMITED }
+        message: { type: string }
+        retryAfterMs: { type: integer, minimum: 1, description: Milliseconds until the next request of this sub-user is accepted. }
     AnyError:
       description: Either a bridge error or a service error.
       anyOf:
