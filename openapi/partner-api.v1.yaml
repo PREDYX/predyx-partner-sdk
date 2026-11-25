@@ -684,6 +684,46 @@ paths:
         '503': { $ref: '#/components/responses/Unavailable' }
 
   # ------------------------------------------------------------------ reconciliation
+  /v1/pnl:
+    get:
+      tags: [reconciliation]
+      operationId: getPnl
+      summary: The partner's profit and loss over a range
+      description: |
+        Computed from the ledger. `netEarningsSats = fees.grossSats − fees.predyxTotalSats +
+        markets.settledResultSats`; deposits, withdrawals and allocations are capital moves and are
+        not earnings. See the partner docs for each field.
+      x-predyx-scope: balances
+      x-predyx-limit-class: read
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      parameters:
+        - { name: range, in: query, required: false, schema: { type: string, enum: [daily, weekly, monthly, yearly, all], default: weekly } }
+        - { name: from, in: query, required: false, schema: { type: string, format: date-time } }
+        - { name: to, in: query, required: false, schema: { type: string, format: date-time } }
+      responses:
+        '200':
+          description: Profit and loss.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [partnerId, range, from, to, netEarningsSats, fees, markets, flows, series]
+                properties:
+                  partnerId: { type: string }
+                  range: { type: string }
+                  from: { type: [string, 'null'], format: date-time }
+                  to: { type: string, format: date-time }
+                  netEarningsSats: { $ref: '#/components/schemas/Sats' }
+                  transactionCount: { type: integer }
+                  fees: { type: object, additionalProperties: { $ref: '#/components/schemas/Sats' } }
+                  markets: { type: object }
+                  flows: { type: object, additionalProperties: { $ref: '#/components/schemas/Sats' } }
+                  series: { type: array, items: { type: object } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /v1/reconciliation:
     get:
       tags: [reconciliation]

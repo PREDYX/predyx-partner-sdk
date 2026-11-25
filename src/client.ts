@@ -169,6 +169,13 @@ export class PredyxClient {
 
   reconciliation = () => this.request<Json>('GET', '/v1/reconciliation');
 
+  /**
+   * What the partner earned over a range: fees from its markets, Predyx's share, settled market
+   * results, money in and out, and a daily series. Amounts are whole sats as strings.
+   */
+  pnl = (q: { range?: 'daily' | 'weekly' | 'monthly' | 'yearly' | 'all'; from?: string; to?: string } = {}) =>
+    this.request<Json>('GET', '/v1/pnl', { query: { range: q.range, from: q.from, to: q.to } });
+
   // ----------------------------------------------------------- markets
 
   markets = {
