@@ -255,7 +255,15 @@ export class PredyxClient {
     get: (withdrawalId: string) => this.request<Json>('GET', `/v1/withdrawals/${enc(withdrawalId)}`),
   };
 
-  reconciliation = () => this.request<Json>('GET', '/v1/reconciliation');
+  /** The last closed-loop check of the partner's money; null until the first check has run. */
+  reconciliation = async (): Promise<Json | null> => {
+    try {
+      return await this.request<Json>('GET', '/v1/reconciliation');
+    } catch (err) {
+      if (err instanceof PredyxApiError && err.status === 404) return null;
+      throw err;
+    }
+  };
 
   /**
    * What the partner earned over a range: fees from its markets, Predyx's share, settled market

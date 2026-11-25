@@ -1391,12 +1391,16 @@ paths:
       operationId: placeTrade
       summary: Market trade for a sub-user
       description: |
-        A buy takes `amountSats`, a sell takes `shares`. The market must belong to the partner
+        A buy takes `amountSats` (at least 100: `400 Minimum stake is 100 sats.`), a sell takes
+        `shares`. The market must belong to the partner
         (`404 Market not found`); `outcomeId` must be an outcome row of the market
         (`400 Unknown outcome for this market`). A frozen user cannot trade
-        (`403 SUB_USER_FROZEN`). When site-wide trading is off the request is refused; that
-        code is not yet verified against the code. The Idempotency-Key is passed to the order
-        placement; its retry behaviour is not yet verified against the code.
+        (`403 SUB_USER_FROZEN`). A market that is not open (pending, paused, closed, resolved)
+        refuses trades with `400 Market is not open for trading`.
+
+        The answer is the placement (`accepted: true`, order `status: queued`); the fill follows
+        within about a second. Read the order, the user's balance or the `trade.filled` event
+        to see the result, not the placement answer.
 
         A buy needs the sub-user's available balance: market buy `amountSats`, limit / stop buy the
         sats the order locks (price x shares with the slippage reserve, plus fee; a stop-market buy
@@ -1442,6 +1446,8 @@ paths:
       description: |
         Same common rules as `POST /v1/trades`, including `402 INSUFFICIENT_BALANCE` for a buy whose
         locked amount exceeds the sub-user's balance and `429 SUB_USER_RATE_LIMITED`.
+        An order is at least 100 shares (`400 Order size must be at least 100 shares`). Limit and
+        stop orders need an order book: a `clob` or `hybrid` market (`400` on an `lmsr` market).
       x-predyx-scope: trade
       x-predyx-limit-class: trade
       x-predyx-idempotency: required
