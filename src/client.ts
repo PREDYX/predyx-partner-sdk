@@ -39,9 +39,60 @@ export interface PredyxClientOptions {
    */
   retries?: number;
   fetch?: typeof fetch;
+  /**
+   * Called once per request() when it ends (success, API error or network error), with the
+   * client-side time and the bridge / service timing headers if the answer carried them.
+   * Errors thrown here are ignored; nothing else about the request changes.
+   */
+  onTiming?: (info: RequestTiming) => void;
   /** For tests. */
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
+}
+
+/** What onTiming receives. All times in milliseconds. */
+export interface RequestTiming {
+  method: string;
+  /** Path without the query string. */
+  path: string;
+  /** HTTP status of the last attempt; null when no answer came (network error, timeout). */
+  status: number | null;
+  ok: boolean;
+  /** Whole call, including retries and their back-off. */
+  totalMs: number;
+  /** The last attempt only (fetch until the body was read). */
+  lastAttemptMs: number;
+  /** 1 + number of retries. */
+  attempts: number;
+  requestId: string | null;
+  /** Service steps from `Server-Timing` (e.g. guard, sub_user, payment_http, total). */
+  serverTiming?: Record<string, number>;
+  /** bridge-auth phases from `X-Bridge-Timing` (parse, key, sig, nonce, rate, sign, total). */
+  bridgeTiming?: Record<string, number>;
+}
+
+/** `name;dur=1.2;desc="x2", other;dur=3` -> { name: 1.2, other: 3 }; entries without dur are skipped. */
+export function parseServerTiming(value: string | null | undefined): Record<string, number> | undefined {
+  if (!value) return undefined;
+  const out: Record<string, number> = {};
+  for (const entry of value.split(',')) {
+    const [name, ...params] = entry.trim().split(';');
+    const dur = params.map((p) => p.trim()).find((p) => p.startsWith('dur='));
+    const ms = dur ? Number(dur.slice(4)) : NaN;
+    if (name && Number.isFinite(ms)) out[name.trim()] = (out[name.trim()] ?? 0) + ms;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** `parse=0.05;key=0.02(hit);total=1.4` -> { parse: 0.05, key: 0.02, total: 1.4 }. */
+export function parseBridgeTiming(value: string | null | undefined): Record<string, number> | undefined {
+  if (!value) return undefined;
+  const out: Record<string, number> = {};
+  for (const part of value.split(';')) {
+    const m = /^([A-Za-z][\w-]*)=(\d+(?:\.\d+)?)(?:\([\w-]*\))?$/.exec(part.trim());
+    if (m) out[m[1]!] = Number(m[2]);
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 export interface RequestOptions {
@@ -69,6 +120,7 @@ export class PredyxClient {
   private readonly fetchImpl: typeof fetch;
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
+  private readonly onTiming?: (info: RequestTiming) => void;
 
   constructor(o: PredyxClientOptions) {
     if (!/^pk_[0-9a-f]{24}$/.test(o.keyId)) throw new Error('keyId must look like pk_ followed by 24 hex characters');
@@ -80,6 +132,21 @@ export class PredyxClient {
     this.fetchImpl = o.fetch ?? fetch;
     this.now = o.now ?? Date.now;
     this.sleep = o.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+    this.onTiming = o.onTiming;
+  }
+
+  private reportTiming(info: Omit<RequestTiming, 'serverTiming' | 'bridgeTiming'>, res?: Response): void {
+    if (!this.onTiming) return;
+    try {
+      const timing: RequestTiming = { ...info };
+      const server = parseServerTiming(res?.headers.get('server-timing'));
+      const bridge = parseBridgeTiming(res?.headers.get('x-bridge-timing'));
+      if (server) timing.serverTiming = server;
+      if (bridge) timing.bridgeTiming = bridge;
+      this.onTiming(timing);
+    } catch {
+      // a failing callback never changes the request
+    }
   }
 
   /** Low-level call; the typed methods below use it. */
@@ -89,7 +156,23 @@ export class PredyxClient {
     const idempotencyKey = opts.idempotencyKey ?? (opts.idempotent ? randomUUID() : undefined);
     const canRetry = method === 'GET' || !!idempotencyKey;
     let attempt = 0;
+    const started = performance.now();
+    const timing = (status: number | null, attemptStart: number, res?: Response) =>
+      this.reportTiming(
+        {
+          method,
+          path,
+          status,
+          ok: !!res?.ok,
+          totalMs: performance.now() - started,
+          lastAttemptMs: performance.now() - attemptStart,
+          attempts: attempt + 1,
+          requestId: res?.headers.get('x-request-id') ?? null,
+        },
+        res,
+      );
     for (;;) {
+      const attemptStart = performance.now();
       const headers = signRequest({
         keyId: this.keyId,
         privateKey: this.privateKey,
@@ -112,16 +195,21 @@ export class PredyxClient {
           await this.sleep(backoff(attempt++));
           continue;
         }
+        timing(null, attemptStart);
         throw new PredyxNetworkError(`${method} ${path} got no answer`, err);
       }
       const text = await res.text();
       const parsed = text ? safeJson(text) : null;
-      if (res.ok) return parsed as T;
+      if (res.ok) {
+        timing(res.status, attemptStart, res);
+        return parsed as T;
+      }
       const error = new PredyxApiError(res.status, parsed, res.headers.get('x-request-id'));
       if (canRetry && error.isRetryable && attempt < this.retries) {
         await this.sleep(backoff(attempt++, res.headers.get('retry-after')));
         continue;
       }
+      timing(res.status, attemptStart, res);
       throw error;
     }
   }
