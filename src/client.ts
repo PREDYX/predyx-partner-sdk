@@ -20,7 +20,6 @@ import type {
   TradeRequest,
   UpdateMarketRequest,
   WebhookConfig,
-  WithdrawalRequest,
 } from './types.ts';
 
 export interface PredyxClientOptions {
@@ -154,12 +153,10 @@ export class PredyxClient {
     get: (depositId: string) => this.request<Json>('GET', `/v1/deposits/${enc(depositId)}`),
   };
 
+  /** Read-only: withdrawals are requested in the partner panel, by a person with a second factor. */
   withdrawals = {
-    create: (body: WithdrawalRequest, o: { idempotencyKey?: string } = {}) =>
-      this.request<Json>('POST', '/v1/withdrawals', { body: { ...body, amountSats: String(body.amountSats) }, idempotent: true, ...o }),
     list: (q: { limit?: number } = {}) => this.request<Json>('GET', '/v1/withdrawals', { query: q }),
     get: (withdrawalId: string) => this.request<Json>('GET', `/v1/withdrawals/${enc(withdrawalId)}`),
-    cancel: (withdrawalId: string) => this.request<Json>('POST', `/v1/withdrawals/${enc(withdrawalId)}/cancel`),
   };
 
   reconciliation = () => this.request<Json>('GET', '/v1/reconciliation');

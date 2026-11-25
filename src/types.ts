@@ -53,11 +53,6 @@ export interface StatementQuery {
   cursor?: string;
 }
 
-export interface WithdrawalRequest {
-  amountSats: Sats | number;
-  bolt11: string;
-}
-
 export type MarketType = 'binary' | 'multiple';
 export type Pricing = 'lmsr' | 'clob' | 'hybrid';
 export type MarketStatus = 'pending' | 'open' | 'paused' | 'closed' | 'resolved';

@@ -42,7 +42,7 @@ tags:
   - name: users
     description: Sub-users, allocate / take back, positions and orders of a sub-user.
   - name: treasury
-    description: Lightning deposits into and withdrawals out of the partner treasury.
+    description: Lightning deposits into the partner treasury, and the status of withdrawals. Withdrawals are requested in the partner panel, not through the API.
   - name: statements
     description: Ledger statements.
   - name: markets
@@ -449,44 +449,6 @@ paths:
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /v1/withdrawals:
-    post:
-      tags: [treasury]
-      operationId: requestWithdrawal
-      summary: Request a withdrawal to a BOLT11 invoice (awaits admin review)
-      description: |
-        Holds `net + feeSats + reserveSats` in the treasury. Requires `ACTIVE` or `SUSPENDED`.
-        The same Idempotency-Key with the same amount and bolt11 returns the first request;
-        otherwise `409 IDEMPOTENCY_KEY_REUSED`.
-
-        Errors: `400` (`bolt11 is not a Lightning invoice`, `The invoice has no amount; ...`,
-        `The invoice amount does not match amountSats`), `403 PARTNER_NOT_ACTIVE`,
-        `403 PARTNER_LIMIT_MAX_WITHDRAW_SATS`, `403 PARTNER_LIMIT_MAX_WITHDRAW_DAILY_SATS`,
-        `409 IDEMPOTENCY_KEY_REUSED`. Insufficient treasury balance: HTTP status not yet
-        verified against the code.
-      x-predyx-scope: balances
-      x-predyx-limit-class: treasury
-      x-predyx-idempotency: required
-      security:
-        - PredyxSignature: []
-      parameters:
-        - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/WithdrawalRequest' }
-      responses:
-        '201':
-          description: The withdrawal request.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Withdrawal' }
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { $ref: '#/components/responses/Conflict' }
-        '429': { $ref: '#/components/responses/RateLimited' }
-        '503': { $ref: '#/components/responses/Unavailable' }
     get:
       tags: [treasury]
       operationId: listWithdrawals
@@ -539,35 +501,6 @@ paths:
         '429': { $ref: '#/components/responses/RateLimited' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
-  /v1/withdrawals/{withdrawalId}/cancel:
-    parameters:
-      - $ref: '#/components/parameters/WithdrawalIdPath'
-    post:
-      tags: [treasury]
-      operationId: cancelWithdrawal
-      summary: Cancel a REQUESTED withdrawal
-      description: |
-        Releases the hold. An already `CANCELLED` request is returned as is; any other status is
-        `409 Withdrawal is <status>`. Emits `partner.withdraw.failed` with `status: "CANCELLED"`.
-      x-predyx-scope: balances
-      x-predyx-limit-class: treasury
-      x-predyx-idempotency: none
-      security:
-        - PredyxSignature: []
-      responses:
-        '201':
-          description: The cancelled withdrawal.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Withdrawal' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
-        '409': { $ref: '#/components/responses/Conflict' }
-        '429': { $ref: '#/components/responses/RateLimited' }
-        '503': { $ref: '#/components/responses/Unavailable' }
-
-  # ------------------------------------------------------------------ events
   /v1/events:
     get:
       tags: [events]
@@ -1594,7 +1527,7 @@ components:
         100 requests/s per IP (burst 200) and 100 open requests per key id.
 
         Partner status: `ACTIVE` everything; `READ_ONLY` only GET; `SUSPENDED` GET plus
-        take-back and `/v1/withdrawals...`; any other status nothing (`403 partner_blocked`).
+        take-back; any other status nothing (`403 partner_blocked`).
 
   parameters:
     IdempotencyKey:
@@ -2015,14 +1948,6 @@ components:
         amountSats: { $ref: '#/components/schemas/Sats' }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
-    WithdrawalRequest:
-      type: object
-      additionalProperties: false
-      description: The service currently ignores unknown fields here rather than refusing them.
-      required: [amountSats, bolt11]
-      properties:
-        amountSats: { $ref: '#/components/schemas/MoneyAmountInput', description: Net amount; must equal the invoice amount. }
-        bolt11: { type: string, description: A Lightning invoice with an amount. }
     WithdrawalStatus:
       type: string
       enum: [REQUESTED, PAYING, PAID, FAILED, REJECTED, CANCELLED]
