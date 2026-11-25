@@ -1399,7 +1399,7 @@ paths:
         refuses trades with `400 Market is not open for trading`.
 
         The answer is the placement (`accepted: true`, order `status: queued`); the fill follows
-        within about a second. Read the order, the user's balance or the `trade.filled` event
+        right after (tens of milliseconds). Read the order, the user's balance or the `trade.filled` event
         to see the result, not the placement answer.
 
         A buy needs the sub-user's available balance: market buy `amountSats`, limit / stop buy the
@@ -1626,7 +1626,7 @@ components:
 
         Rate limit classes (`x-predyx-limit-class`, token buckets per partner; every request
         also counts against `total`): `read` 100/s burst 200, `trade` 50/s burst 100, `write`
-        2/s burst 10, `money` 10/s burst 20, `treasury` 10/min burst 5, `total` 200/s burst 400.
+        2/s burst 10, `money` 100/s burst 200, `treasury` 10/min burst 5, `total` 200/s burst 400.
         Failed verifications (`stale_timestamp`, `invalid_signature`, `replayed_nonce`) drain a
         per-IP bucket (1/s, burst 20); when empty the IP is blocked for 60 s. nginx also limits
         100 requests/s per IP (burst 200) and 100 open requests per key id.
