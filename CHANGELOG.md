@@ -8,6 +8,8 @@ All notable changes to `@predyx/partner-sdk`. Versions follow the policy in
 First version, for the bridge API v1 (`https://bridge.predyx.com/v1`, contract in
 `openapi/partner-api.v1.yaml`, still a draft).
 
+- Contract: `429 MARKET_BUSY` on trades and orders (market queue backed up; nothing placed,
+  retry after `retryAfterMs`), `409` on resolve / void while trades are still settling.
 - `PredyxClient`: Ed25519 request signing (fresh timestamp and nonce per attempt),
   `Idempotency-Key` on money and create routes (generated when not given, kept across retries),
   safe retries (reads and keyed writes; network errors, 429, 502–504), `PredyxApiError` with the
