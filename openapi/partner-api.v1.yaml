@@ -1411,8 +1411,11 @@ paths:
         order placement is not checked again.
 
         Per sub-user limit on trades, orders and cancels (together): 5 per second, burst 10 by
-        default -> `429 SUB_USER_RATE_LIMITED` with `retryAfterMs`. The partner-level bridge
-        limit (`429 rate_limited`) applies on top.
+        default -> `429 SUB_USER_RATE_LIMITED` with `retryAfterMs`. Per market, trades and order
+        placements (all sub-users together): 15 per second, burst 30 by default ->
+        `429 MARKET_RATE_LIMITED` with `retryAfterMs` (one market fills about 20 buys a second;
+        above that orders would wait in a queue). The partner-level bridge limit
+        (`429 rate_limited`) applies on top.
       x-predyx-scope: trade
       x-predyx-limit-class: trade
       x-predyx-idempotency: required
@@ -1746,14 +1749,16 @@ components:
           schema: { $ref: '#/components/schemas/BridgeError' }
     TradeRateLimited:
       description: |
-        Either the bridge's partner limit (`{"error":"rate_limited"}`) or prediction-service's
-        per sub-user limit: `{"code":"SUB_USER_RATE_LIMITED","message":"...","retryAfterMs":200}`.
+        The bridge's partner limit (`{"error":"rate_limited"}`), the per sub-user limit
+        (`{"code":"SUB_USER_RATE_LIMITED","message":"...","retryAfterMs":200}`) or the per market
+        limit (`{"code":"MARKET_RATE_LIMITED","message":"...","retryAfterMs":67}`).
       content:
         application/json:
           schema:
             anyOf:
               - $ref: '#/components/schemas/BridgeError'
               - $ref: '#/components/schemas/SubUserRateLimitedError'
+              - $ref: '#/components/schemas/MarketRateLimitedError'
     InsufficientBalance:
       description: The sub-user's available balance is below what the buy needs. Nothing was placed.
       content:
@@ -1854,6 +1859,13 @@ components:
         code: { type: string, const: SUB_USER_RATE_LIMITED }
         message: { type: string }
         retryAfterMs: { type: integer, minimum: 1, description: Milliseconds until the next request of this sub-user is accepted. }
+    MarketRateLimitedError:
+      type: object
+      required: [code, message, retryAfterMs]
+      properties:
+        code: { type: string, const: MARKET_RATE_LIMITED }
+        message: { type: string }
+        retryAfterMs: { type: integer, minimum: 1, description: Milliseconds until the next trade on this market is accepted. }
     AnyError:
       description: Either a bridge error or a service error.
       anyOf:
