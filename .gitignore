@@ -1,3 +1,9 @@
 node_modules/
 *.log
 dist/
+# local secrets
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
