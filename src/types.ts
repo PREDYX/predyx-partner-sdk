@@ -1,6 +1,6 @@
 /**
  * Partner contract types (bridge API v1). Amounts in sats are strings; times are ISO 8601.
- * Source of truth: openapi/partner-api.v1.yaml and partner-gecis/03-partner-api.md.
+ * Source of truth: openapi/partner-api.v1.yaml and partner-docs/03-partner-api.md.
  * Responses not typed in detail here are returned as plain objects (`Json`).
  */
 export type Sats = string;
