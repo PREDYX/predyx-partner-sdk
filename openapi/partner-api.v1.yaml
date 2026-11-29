@@ -752,6 +752,40 @@ paths:
         '503': { $ref: '#/components/responses/Unavailable' }
 
   # ------------------------------------------------------------------ fees
+  /v1/categories:
+    get:
+      tags: [markets]
+      operationId: listCategories
+      summary: The categories the partner's markets use
+      description: Ordered by the number of open (not resolved) markets, most first.
+      x-predyx-scope: markets
+      x-predyx-limit-class: read
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      responses:
+        '200':
+          description: The categories.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [categories]
+                properties:
+                  categories:
+                    type: array
+                    items:
+                      type: object
+                      required: [slug, marketCount, openMarketCount]
+                      properties:
+                        slug: { type: string }
+                        marketCount: { type: integer, minimum: 0 }
+                        openMarketCount: { type: integer, minimum: 0 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /v1/fees:
     get:
       tags: [fees]
@@ -829,7 +863,9 @@ paths:
       tags: [markets]
       operationId: listMarkets
       summary: List the partner's markets
-      description: Child markets are not listed.
+      description: |
+        Child markets are not listed. Filtered and sorted on the server, with Predyx's own sorts.
+        Prices are not in this answer: read them for the whole page with `GET /v1/prices`.
       x-predyx-scope: markets
       x-predyx-limit-class: read
       x-predyx-idempotency: none
@@ -838,11 +874,34 @@ paths:
       parameters:
         - name: status
           in: query
-          description: '`open` = not resolved (includes pending, paused and closed markets).'
+          description: '`open` = not resolved (includes pending, paused and closed markets); `closed` = ended, not resolved yet.'
           schema:
             type: string
-            enum: [all, open, resolved]
+            enum: [all, open, closed, resolved]
             default: all
+        - name: sort
+          in: query
+          description: |
+            `newest` (default), `trending` (most recently updated, as on Predyx), `volume`, `traders`,
+            `ending` (open markets that end soonest; only those).
+          schema:
+            type: string
+            enum: [newest, trending, volume, traders, ending]
+            default: newest
+        - name: category
+          in: query
+          description: Only markets in this category (see `GET /v1/categories`).
+          schema: { type: string, pattern: '^[a-z0-9-]{1,40}$' }
+        - name: type
+          in: query
+          schema: { type: string, enum: [binary, multiple] }
+        - name: pricing
+          in: query
+          schema: { type: string, enum: [lmsr, clob, hybrid] }
+        - name: q
+          in: query
+          description: Text in the title (case-insensitive).
+          schema: { type: string, minLength: 1, maxLength: 100 }
         - $ref: '#/components/parameters/Limit200'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -2582,8 +2641,8 @@ components:
         noPrice: { type: [number, 'null'], description: Multiple markets only. }
         change1h: { type: [number, 'null'], description: 'Change of price over the last hour in percentage points on the 0-100 scale ((p_now - p_then) x 100), as on Predyx cards; null without history.' }
         change1d: { type: [number, 'null'], description: Same over the last day. }
-        high1d: { type: [number, 'null'], description: The day's highest price (percentage points). }
-        low1d: { type: [number, 'null'], description: The day's lowest price (percentage points). }
+        high1d: { type: [number, 'null'], description: "The day's highest price (probability, 0-1, like price)." }
+        low1d: { type: [number, 'null'], description: "The day's lowest price (probability, 0-1)." }
     MarketPrices:
       type: object
       required: [marketId, outcomes, updatedAt]

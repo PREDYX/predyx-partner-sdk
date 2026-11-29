@@ -147,7 +147,7 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
   // Fixed prices in test mode: no change over the hour or the day.
   const pricesOf = (m: Market) => ({
     marketId: m.marketId,
-    outcomes: m.outcomes.map((x) => ({ outcomeId: x.outcomeId, price: x.price, change1h: 0, change1d: 0, high1d: x.price * 100, low1d: x.price * 100 })),
+    outcomes: m.outcomes.map((x) => ({ outcomeId: x.outcomeId, price: x.price, change1h: 0, change1d: 0, high1d: x.price, low1d: x.price })),
     updatedAt: m.createdAt,
   });
 
@@ -263,8 +263,23 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
       if (method === 'POST' && !b) return { status: 201, body: { ...marketView(addMarket(body ?? {})), funded: true } };
       if (method === 'GET' && !b) {
         const status = q.get('status') ?? 'all';
-        const list = [...markets.values()].filter((m) => status === 'all' || m.status === status);
-        return { status: 200, body: { markets: list.map(marketView), nextCursor: null } };
+        const sort = q.get('sort') ?? 'newest';
+        const text = (q.get('q') ?? '').toLowerCase();
+        const ended = (m: Market) => !!m.endTime && Date.parse(m.endTime) <= Date.now();
+        let list = [...markets.values()].filter(
+          (m) =>
+            (status === 'all' || (status === 'open' && m.status !== 'resolved') || (status === 'resolved' && m.status === 'resolved') || (status === 'closed' && m.status !== 'resolved' && ended(m))) &&
+            (!q.get('category') || m.categories.includes(q.get('category')!)) &&
+            (!q.get('type') || m.type === q.get('type')) &&
+            (!q.get('pricing') || m.pricing === q.get('pricing')) &&
+            (!text || m.title.toLowerCase().includes(text)),
+        );
+        if (sort === 'ending') list = list.filter((m) => m.status === 'open' && !ended(m) && m.endTime).sort((x, y) => Date.parse(x.endTime!) - Date.parse(y.endTime!));
+        else if (sort === 'volume') list.sort((x, y) => Number(y.volumeSats - x.volumeSats));
+        else if (sort === 'traders') list.sort((x, y) => y.traders.size - x.traders.size);
+        else list.reverse();
+        const limit = Math.min(Math.max(Number(q.get('limit') ?? 50) || 50, 1), 200);
+        return { status: 200, body: { markets: list.slice(0, limit).map(marketView), nextCursor: null } };
       }
       const m = b ? markets.get(b) : undefined;
       if (!m) return err(404, 'NOT_FOUND', 'Not Found');
@@ -278,6 +293,19 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
       }
       if (method === 'GET' && c === 'orderbook') return { status: 200, body: { marketId: m.marketId, outcomeId: q.get('outcomeId') ?? '', bids: [], asks: [], sequence: 0 } };
       if (method === 'GET' && c === 'trades') return { status: 200, body: { trades: m.trades.slice(0, Number(q.get('limit') ?? 50) || 50), nextCursor: null } };
+    }
+    if (method === 'GET' && a === 'categories' && !b) {
+      const counts = new Map<string, { marketCount: number; openMarketCount: number }>();
+      for (const m of markets.values()) {
+        for (const slug of m.categories) {
+          const c = counts.get(slug) ?? { marketCount: 0, openMarketCount: 0 };
+          c.marketCount++;
+          if (m.status !== 'resolved') c.openMarketCount++;
+          counts.set(slug, c);
+        }
+      }
+      const categories = [...counts].map(([slug, c]) => ({ slug, ...c })).sort((x, y) => y.openMarketCount - x.openMarketCount || x.slug.localeCompare(y.slug));
+      return { status: 200, body: { categories } };
     }
     if (method === 'GET' && a === 'prices' && !b) {
       const ids = String(q.get('marketIds') ?? '').split(',');

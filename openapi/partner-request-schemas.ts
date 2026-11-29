@@ -577,6 +577,14 @@ export const PARTNER_REQUEST_OPERATIONS: readonly RequestOperation[] = [
   },
   {
     "method": "GET",
+    "path": "/v1/categories",
+    "pathParams": {},
+    "query": {},
+    "body": null,
+    "bodyRequired": false
+  },
+  {
+    "method": "GET",
     "path": "/v1/fees",
     "pathParams": {},
     "query": {},
@@ -656,8 +664,58 @@ export const PARTNER_REQUEST_OPERATIONS: readonly RequestOperation[] = [
           "enum": [
             "all",
             "open",
+            "closed",
             "resolved"
           ]
+        },
+        "required": false
+      },
+      "sort": {
+        "schema": {
+          "type": "string",
+          "enum": [
+            "newest",
+            "trending",
+            "volume",
+            "traders",
+            "ending"
+          ]
+        },
+        "required": false
+      },
+      "category": {
+        "schema": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]{1,40}$"
+        },
+        "required": false
+      },
+      "type": {
+        "schema": {
+          "type": "string",
+          "enum": [
+            "binary",
+            "multiple"
+          ]
+        },
+        "required": false
+      },
+      "pricing": {
+        "schema": {
+          "type": "string",
+          "enum": [
+            "lmsr",
+            "clob",
+            "hybrid"
+          ]
+        },
+        "required": false
+      },
+      "q": {
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
         },
         "required": false
       },

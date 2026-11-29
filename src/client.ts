@@ -120,6 +120,21 @@ export interface RequestOptions {
 
 const enc = encodeURIComponent;
 
+/** `GET /v1/markets` filters and sorts. */
+export interface MarketListQuery {
+  /** `open` = not resolved; `closed` = ended, not resolved yet. */
+  status?: 'all' | 'open' | 'closed' | 'resolved';
+  /** `trending` = most recently updated; `ending` = open markets ending soonest. Default `newest`. */
+  sort?: 'newest' | 'trending' | 'volume' | 'traders' | 'ending';
+  category?: string;
+  type?: 'binary' | 'multiple';
+  pricing?: 'lmsr' | 'clob' | 'hybrid';
+  /** Text in the title. */
+  q?: string;
+  limit?: number;
+  cursor?: string;
+}
+
 /**
  * Server-side client for bridge.predyx.com/v1. Signs every request (fresh nonce and timestamp
  * per attempt), adds an Idempotency-Key where the bridge needs one, retries what is safe, and
@@ -295,6 +310,9 @@ export class PredyxClient {
    * Prices and 1h / 1d changes of up to 50 markets in one call (for lists: one call per page, not
    * one per market). Ids that are not yours are left out.
    */
+  /** The categories the partner's markets use, most open markets first. */
+  categories = () => this.request<{ categories: Array<{ slug: string; marketCount: number; openMarketCount: number }> }>('GET', '/v1/categories');
+
   prices = {
     many: (marketIds: string[]) =>
       this.request<{ prices: Json[] }>('GET', '/v1/prices', { query: { marketIds: [...new Set(marketIds)].slice(0, 50).join(',') } }),
@@ -303,8 +321,9 @@ export class PredyxClient {
   markets = {
     create: (body: CreateMarketRequest, o: { idempotencyKey?: string } = {}) =>
       this.request<Market & { funded: boolean }>('POST', '/v1/markets', { body: normaliseLiquidity(body), idempotent: true, ...o }),
-    list: (q: { status?: 'all' | 'open' | 'resolved'; limit?: number; cursor?: string } = {}) =>
-      this.request<{ markets: Market[]; nextCursor: string | null }>('GET', '/v1/markets', { query: q }),
+    /** Filtered and sorted on the server (Predyx's sorts). Prices: `prices.many` for the page. */
+    list: (q: MarketListQuery = {}) =>
+      this.request<{ markets: Market[]; nextCursor: string | null }>('GET', '/v1/markets', { query: { status: q.status, sort: q.sort, category: q.category, type: q.type, pricing: q.pricing, q: q.q, limit: q.limit, cursor: q.cursor } }),
     get: (marketId: string) => this.request<Market>('GET', `/v1/markets/${enc(marketId)}`),
     update: (marketId: string, body: UpdateMarketRequest, o: { idempotencyKey?: string } = {}) =>
       this.request<Market>('PATCH', `/v1/markets/${enc(marketId)}`, { body, idempotent: true, ...o }),

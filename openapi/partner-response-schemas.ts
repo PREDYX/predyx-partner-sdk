@@ -3469,6 +3469,40 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
       }
     }
   },
+  "GET /v1/categories": {
+    "200": {
+      "type": "object",
+      "required": [
+        "categories"
+      ],
+      "properties": {
+        "categories": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "slug",
+              "marketCount",
+              "openMarketCount"
+            ],
+            "properties": {
+              "slug": {
+                "type": "string"
+              },
+              "marketCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "openMarketCount": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
+    }
+  },
   "GET /v1/fees": {
     "200": {
       "type": "object",

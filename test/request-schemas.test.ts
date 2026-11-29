@@ -121,6 +121,8 @@ describe('the SDK only sends what the schema defines', () => {
     await c.pnl({ range: 'weekly' });
     await c.markets.create({ title: 'Will it rain?', outcomes: [{ title: 'Yes' }, { title: 'No' }], endTime: '2030-01-01T00:00:00Z', liquiditySats: 100000 } as never);
     await c.markets.list({ status: 'open', limit: 10 });
+    await c.markets.list({ status: 'closed', sort: 'ending', category: 'sports', type: 'binary', pricing: 'clob', q: 'rain', limit: 20, cursor: 'abc' });
+    await c.categories();
     await c.markets.get(MARKET);
     await c.markets.update(MARKET, { title: 'New title' });
     await c.markets.pause(MARKET);

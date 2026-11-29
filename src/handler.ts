@@ -47,6 +47,8 @@ const MARKET = /^[0-9a-f-]{36}$/i;
  *   GET  /markets                      GET /markets/:id
  *   GET  /markets/:id/prices|chart|orderbook|trades
  *   GET  /prices?marketIds=a,b,c       (up to 50 markets in one call)
+ *   GET  /categories
+ *   GET  /markets?status=&sort=&category=&type=&pricing=&q=&limit=&cursor=
  *   GET  /me                           GET /me/positions        GET /me/orders?marketId=
  *   GET  /me/transactions
  *   POST /trades                       POST /orders             DELETE /orders/:id
@@ -81,7 +83,16 @@ export function createHandler(o: HandlerOptions): (req: HandlerRequest) => Promi
       // Markets (read only, no user needed).
       if (method === 'GET' && parts[0] === 'markets') {
         if (parts.length === 1) {
-          const lq = { status: pick(q.status, ['all', 'open', 'resolved']), limit: num(q.limit), cursor: q.cursor };
+          const lq = {
+            status: pick(q.status, ['all', 'open', 'closed', 'resolved']),
+            sort: pick(q.sort, ['newest', 'trending', 'volume', 'traders', 'ending']),
+            category: q.category && /^[a-z0-9-]{1,40}$/.test(q.category) ? q.category : undefined,
+            type: pick(q.type, ['binary', 'multiple']),
+            pricing: pick(q.pricing, ['lmsr', 'clob', 'hybrid']),
+            q: q.q ? q.q.slice(0, 100) : undefined,
+            limit: num(q.limit),
+            cursor: q.cursor,
+          };
           return ok(await shared(`markets ${JSON.stringify(lq)}`, () => o.client.markets.list(lq)));
         }
         const id = parts[1] ?? '';
@@ -104,6 +115,7 @@ export function createHandler(o: HandlerOptions): (req: HandlerRequest) => Promi
           return ok({ trades: (page.trades ?? []).map((t) => publicTrade(t, me)), nextCursor: page.nextCursor ?? null });
         }
       }
+      if (method === 'GET' && parts.length === 1 && parts[0] === 'categories') return ok(await shared('categories', () => o.client.categories()));
       if (method === 'GET' && parts.length === 1 && parts[0] === 'prices') {
         const ids = [...new Set(String(q.marketIds ?? '').split(',').filter((x) => MARKET.test(x)))].sort().slice(0, 50);
         if (!ids.length) return ok({ prices: [] });

@@ -1,4 +1,4 @@
-export { PredyxClient, type PredyxClientOptions, type RequestOptions, type ResponseInfo } from './client.ts';
+export { PredyxClient, type PredyxClientOptions, type RequestOptions, type ResponseInfo, type MarketListQuery } from './client.ts';
 export { PredyxApiError, PredyxNetworkError } from './errors.ts';
 export { signRequest, canonicalString, HEADERS, SIGNATURE_VERSION, toPrivateKey } from './signing.ts';
 export { verifyWebhook, WebhookVerificationError, type VerifyWebhookOptions } from './webhooks.ts';

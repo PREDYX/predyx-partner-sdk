@@ -50,6 +50,8 @@ describe('contract checks', () => {
     const m = await c.markets.create({ title: 'Will it rain?', outcomes: [{ title: 'Yes' }, { title: 'No' }], endTime: '2030-01-01T00:00:00Z', liquiditySats: 100000 } as never);
     await c.markets.get(m.marketId);
     await c.markets.list({ limit: 10 });
+    await c.markets.list({ sort: 'ending', category: 'weather', q: 'rain' });
+    await c.categories();
     await c.trades.create({ externalUserId: 'u-1', marketId: m.marketId, outcomeId: m.outcomes[0]!.outcomeId, side: 'buy', amountSats: 1000 });
     await c.users.positions('u-1');
     await c.users.takeBack('u-1', { amountSats: 100 });
