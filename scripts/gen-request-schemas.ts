@@ -77,6 +77,38 @@ function schemaOf(node: unknown, where: string): Json {
   return out;
 }
 
+/**
+ * Response schemas (2xx): looser than requests. allOf / oneOf / anyOf / const are kept,
+ * discriminators are dropped (oneOf decides), unknown formats are dropped, and objects may carry
+ * extra fields (adding a field never breaks a partner).
+ */
+const RESPONSE_ALLOWED = new Set([...ALLOWED, 'allOf', 'oneOf', 'anyOf', 'const']);
+const RESPONSE_IGNORED = new Set([...IGNORED, 'discriminator', 'readOnly', 'writeOnly', 'nullable']);
+function responseSchemaOf(node: unknown, where: string): Json {
+  const s = deref(node as Json);
+  const out: Json = {};
+  for (const [k, v] of Object.entries(s)) {
+    if (RESPONSE_IGNORED.has(k)) continue;
+    if (!RESPONSE_ALLOWED.has(k)) throw new Error(`${where}: keyword "${k}" is not supported by the response check`);
+    if (k === 'format') {
+      if (FORMATS.has(String(v))) out[k] = v;
+    } else if (k === 'properties') {
+      out[k] = Object.fromEntries(Object.entries(v as Json).map(([p, sub]) => [p, responseSchemaOf(sub, `${where}.${p}`)]));
+    } else if (k === 'items') {
+      out[k] = responseSchemaOf(v, `${where}[]`);
+    } else if (k === 'additionalProperties') {
+      // a map schema ({ $ref }) means "any key": the check only cares about false
+      if (v === false) out[k] = false;
+    } else if (k === 'allOf' || k === 'oneOf' || k === 'anyOf') {
+      out[k] = (v as unknown[]).map((sub, i) => responseSchemaOf(sub, `${where}.${k}[${i}]`));
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+const responses: Record<string, Record<string, Json | null>> = {};
 const operations: Json[] = [];
 for (const [path, item] of Object.entries(doc.paths as Json)) {
   const pathItem = item as Json;
@@ -104,6 +136,14 @@ for (const [path, item] of Object.entries(doc.paths as Json)) {
       body = schemaOf(json.schema, `${where} body`);
     }
     operations.push({ method: method.toUpperCase(), path, pathParams, query, body, bodyRequired: rb?.required === true });
+    const ok: Record<string, Json | null> = {};
+    for (const [code, resp] of Object.entries((op.responses as Json) ?? {})) {
+      if (!/^2\d\d$/.test(code)) continue;
+      const r = deref(resp as Json);
+      const json = (r.content as Json | undefined)?.['application/json'] as Json | undefined;
+      ok[code] = json?.schema ? responseSchemaOf(json.schema, `${where} ${code}`) : null;
+    }
+    responses[`${method.toUpperCase()} ${path}`] = ok;
   }
 }
 
@@ -118,6 +158,15 @@ const validatorSource = readFileSync(resolve(sdk, 'openapi/partner-request-valid
 
 const files: Array<{ file: string; content: string }> = [
   { file: resolve(sdk, 'openapi/partner-request-schemas.ts'), content: schemasSource('./partner-request-validator.ts') },
+  {
+    // SDK only: the partner e2e and SDK users check answers with it (validateResponses).
+    file: resolve(sdk, 'openapi/partner-response-schemas.ts'),
+    content:
+      header('') +
+      `import type { RequestSchema } from './partner-request-validator.ts';\n\n` +
+      `/** "METHOD /v1/path" -> 2xx status -> body schema (null: no body). */\n` +
+      `export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<string, RequestSchema | null>>>> = ${JSON.stringify(responses, null, 2)};\n`,
+  },
 ];
 const missing: string[] = [];
 for (const t of TARGETS) {

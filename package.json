@@ -11,6 +11,10 @@
     ".": {
       "types": "./dist/src/index.d.ts",
       "default": "./dist/src/index.js"
+    },
+    "./contract": {
+      "types": "./dist/src/contract.d.ts",
+      "default": "./dist/src/contract.js"
     }
   },
   "bin": {
@@ -23,7 +27,9 @@
     "test": "node --test --test-reporter=spec test/*.test.ts",
     "test:contract": "node test/contract/routes-vs-openapi.ts",
     "test:pack": "node scripts/pack-check.ts",
-    "schemas": "node scripts/gen-request-schemas.ts"
+    "schemas": "node scripts/gen-request-schemas.ts",
+    "openapi:diff": "node scripts/openapi-diff.ts",
+    "ci": "npm run typecheck && npm test && npm run test:contract && npm run openapi:diff && npm run test:pack"
   },
   "peerDependencies": {
     "socket.io-client": "^4.7.0"

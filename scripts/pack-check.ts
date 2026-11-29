@@ -22,6 +22,9 @@ try {
 const k = generateKeyPair();
 const c = new PredyxClient({ keyId: 'pk_000000000000000000000000', privateKey: k.privateKeyPem, baseUrl: 'https://bridge.predyx.com' });
 if (typeof c.request !== 'function' || typeof verifyWebhook !== 'function') throw new Error('exports missing');
+import { checkRequest, checkResponse } from '@predyx/partner-sdk/contract';
+if (checkRequest('GET', '/v1/balance').length !== 0) throw new Error('contract checkRequest');
+if (checkResponse('GET', '/v1/nothing', 200, {}) !== 'undocumented') throw new Error('contract checkResponse');
 console.log('import ok');`,
   );
   console.log(execFileSync(process.execPath, ['check.mjs'], { cwd: work }).toString().trim());

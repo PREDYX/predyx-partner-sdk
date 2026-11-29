@@ -45,9 +45,23 @@ export interface PredyxClientOptions {
    * Errors thrown here are ignored; nothing else about the request changes.
    */
   onTiming?: (info: RequestTiming) => void;
+  /**
+   * Called with every successful answer before it is returned. An error thrown here fails the
+   * call (used by `responseChecker('throw')` from `@predyx/partner-sdk/contract`).
+   */
+  onResponse?: (info: ResponseInfo) => void;
   /** For tests. */
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
+}
+
+/** What onResponse receives: one successful answer, its body parsed. */
+export interface ResponseInfo {
+  method: string;
+  /** Path and query as sent. */
+  path: string;
+  status: number;
+  body: unknown;
 }
 
 /** What onTiming receives. All times in milliseconds. */
@@ -121,6 +135,7 @@ export class PredyxClient {
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly onTiming?: (info: RequestTiming) => void;
+  private readonly onResponse?: (info: ResponseInfo) => void;
 
   constructor(o: PredyxClientOptions) {
     if (!/^pk_[0-9a-f]{24}$/.test(o.keyId)) throw new Error('keyId must look like pk_ followed by 24 hex characters');
@@ -133,6 +148,7 @@ export class PredyxClient {
     this.now = o.now ?? Date.now;
     this.sleep = o.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     this.onTiming = o.onTiming;
+    this.onResponse = o.onResponse;
   }
 
   private reportTiming(info: Omit<RequestTiming, 'serverTiming' | 'bridgeTiming'>, res?: Response): void {
@@ -202,6 +218,7 @@ export class PredyxClient {
       const parsed = text ? safeJson(text) : null;
       if (res.ok) {
         timing(res.status, attemptStart, res);
+        this.onResponse?.({ method, path: pathAndQuery, status: res.status, body: parsed });
         return parsed as T;
       }
       const error = new PredyxApiError(res.status, parsed, res.headers.get('x-request-id'));

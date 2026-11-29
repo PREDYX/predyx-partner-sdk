@@ -26,6 +26,11 @@ export interface RequestSchema {
   maxItems?: number;
   minProperties?: number;
   format?: 'uuid' | 'date-time' | 'uri';
+  /** Response schemas only (the request generator refuses these keywords). */
+  const?: unknown;
+  allOf?: RequestSchema[];
+  anyOf?: RequestSchema[];
+  oneOf?: RequestSchema[];
 }
 
 export interface RequestOperation {
@@ -40,7 +45,7 @@ export interface RequestOperation {
 }
 
 export interface SchemaProblem {
-  in: 'body' | 'query' | 'path';
+  in: 'body' | 'query' | 'path' | 'response';
   /** JSON pointer inside the body, or the parameter name. */
   path: string;
   rule: string;
@@ -207,6 +212,25 @@ function describe(p: SchemaProblem): string {
   }
 }
 
+/** Problems of one value against one schema (for oneOf / anyOf: does a variant match?). */
+function problemsOf(schema: RequestSchema, value: unknown, where: SchemaProblem['in'], path: string): SchemaProblem[] {
+  const list: SchemaProblem[] = [];
+  checkValue(schema, value, where, path, (p) => list.push(p), false);
+  return list;
+}
+
+/**
+ * Problems of a response body against its schema (at most 20). Extra fields are allowed unless
+ * the schema says additionalProperties: false: adding a field is not a breaking change.
+ */
+export function validatePartnerResponse(schema: RequestSchema, body: unknown): SchemaProblem[] {
+  const list: SchemaProblem[] = [];
+  checkValue(schema, body, 'response', '', (p) => {
+    if (list.length < MAX_PROBLEMS) list.push(p);
+  }, false);
+  return list;
+}
+
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
@@ -240,9 +264,13 @@ function checkValue(
   textual: boolean,
 ): void {
   const value = textual && typeof raw === 'string' ? fromText(schema, raw) : raw;
-  const label = where === 'body' ? path : SAFE_NAME.test(path) ? path : '?';
+  const label = where === 'body' || where === 'response' ? path : SAFE_NAME.test(path) ? path : '?';
   const fail = (rule: string) => add({ in: where, path: label, rule });
 
+  for (const sub of schema.allOf ?? []) checkValue(sub, value, where, path, add, false);
+  const variants = schema.oneOf ?? schema.anyOf;
+  if (variants && !variants.some((v) => problemsOf(v, value, where, path).length === 0)) fail('one_of');
+  if (schema.const !== undefined && value !== schema.const) return fail('const');
   if (schema.type !== undefined) {
     const types = Array.isArray(schema.type) ? schema.type : [schema.type];
     const actual = typeOf(value);
