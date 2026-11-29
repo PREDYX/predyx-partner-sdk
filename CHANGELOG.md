@@ -5,6 +5,17 @@ All notable changes to `@predyx/partner-sdk`. Versions follow the policy in
 
 ## 0.1.0 (unreleased)
 
+### Clock offset correction (2026-11-29)
+
+- Keep your server's clock in sync with NTP; the SDK corrects small differences itself.
+- When the bridge answers `401 stale_timestamp` (timestamp more than 60 s off), the answer now
+  carries the bridge's clock (`X-Predyx-Server-Time` header, `serverTime` in the body). The client
+  learns the offset, sends the request once more (newly signed: fresh nonce, same
+  `Idempotency-Key`, so money never moves twice) and applies the offset to later requests.
+  `client.clockOffsetMs` shows the learned offset.
+- An offset over one hour is not corrected: the request fails with `stale_timestamp` and a message
+  that the server clock is misconfigured.
+
 First version, for the bridge API v1 (`https://bridge.predyx.com/v1`, contract in
 `openapi/partner-api.v1.yaml`, still a draft).
 

@@ -1632,7 +1632,11 @@ components:
         | `X-Predyx-Signature` | yes | `^[A-Za-z0-9_-]{86}$` (64 bytes, base64url, unpadded) |
         | `Idempotency-Key` | per route (`x-predyx-idempotency`) | `^[A-Za-z0-9._:-]{8,128}$` |
 
-        **Timestamp window**: at most +/-60 s from server time, else `stale_timestamp`.
+        **Timestamp window**: at most +/-60 s from server time, else `stale_timestamp`. That answer
+        carries the bridge's clock (`X-Predyx-Server-Time` header and `serverTime` in the body, Unix
+        seconds); the SDK learns the offset from it and sends the request once more, newly signed
+        (fresh nonce, same Idempotency-Key), and applies the offset from then on. Offsets over an
+        hour are not corrected. Keep the server clock on NTP; the correction only covers drift.
         **Nonce**: single use per key, remembered 130 s, else `replayed_nonce`; consumed after
         the signature is verified.
         **Idempotency-Key**: required on routes marked `x-predyx-idempotency: required`
@@ -1734,6 +1738,10 @@ components:
           schema: { $ref: '#/components/schemas/Error' }
     Unauthorized:
       description: Bridge authentication failure (see `BridgeError`).
+      headers:
+        X-Predyx-Server-Time:
+          description: '`stale_timestamp` only: the bridge clock, Unix seconds.'
+          schema: { type: string, pattern: '^\d{10}$' }
       content:
         application/json:
           schema: { $ref: '#/components/schemas/AnyError' }
@@ -1831,7 +1839,7 @@ components:
         | `unknown_route` | 404 | `not_found` | Method + path not in the route table |
         | `missing_headers` | 401 | `missing_headers` | A signature header is missing or repeated |
         | `bad_headers` | 401 | `bad_headers` | A header does not match its pattern |
-        | `stale_timestamp` | 401 | `stale_timestamp` | Timestamp outside +/-60 s |
+        | `stale_timestamp` | 401 | `stale_timestamp` | Timestamp outside +/-60 s; the body also has `serverTime` |
         | `missing_idempotency_key` | 401 | `missing_idempotency_key` | The route needs an Idempotency-Key |
         | `invalid_signature` | 401 | `invalid_signature` | Bad signature or unknown key |
         | `replayed_nonce` | 401 | `replayed_nonce` | Nonce already used |
@@ -1861,6 +1869,9 @@ components:
             - ip_denied
             - rate_limited
             - temporarily_unavailable
+        serverTime:
+          type: integer
+          description: '`stale_timestamp` only: the bridge clock, Unix seconds.'
     InsufficientBalanceError:
       type: object
       required: [code, message, availableSats, requiredSats]

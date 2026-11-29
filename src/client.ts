@@ -106,6 +106,17 @@ export interface RequestOptions {
 
 const enc = encodeURIComponent;
 
+/** Beyond this the partner server's clock is misconfigured: the client reports it instead of correcting. */
+export const MAX_CLOCK_CORRECTION_MS = 3_600_000;
+
+/** Our clock from a stale_timestamp answer (X-Predyx-Server-Time header or serverTime in the body), in ms. */
+function serverTimeOf(res: Response, body: unknown): number | null {
+  const fromBody = body && typeof body === 'object' ? (body as { serverTime?: unknown }).serverTime : undefined;
+  const raw = res.headers.get('x-predyx-server-time') ?? (fromBody === undefined ? null : String(fromBody));
+  if (raw === null || !/^\d{9,11}$/.test(raw.trim())) return null;
+  return Number(raw.trim()) * 1000;
+}
+
 /**
  * Server-side client for bridge.predyx.com/v1. Signs every request (fresh nonce and timestamp
  * per attempt), adds an Idempotency-Key where the bridge needs one, retries what is safe, and
@@ -121,6 +132,8 @@ export class PredyxClient {
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly onTiming?: (info: RequestTiming) => void;
+  /** Bridge clock minus this server's clock, learned from a stale_timestamp answer. */
+  private offsetMs = 0;
 
   constructor(o: PredyxClientOptions) {
     if (!/^pk_[0-9a-f]{24}$/.test(o.keyId)) throw new Error('keyId must look like pk_ followed by 24 hex characters');
@@ -149,6 +162,14 @@ export class PredyxClient {
     }
   }
 
+  /**
+   * How far this server's clock is from the bridge's (ms, bridge minus local), as learned from the
+   * last stale_timestamp answer; 0 until then. Keep the server on NTP: this only papers over drift.
+   */
+  get clockOffsetMs(): number {
+    return this.offsetMs;
+  }
+
   /** Low-level call; the typed methods below use it. */
   async request<T = Json>(method: string, path: string, opts: RequestOptions = {}): Promise<T> {
     const pathAndQuery = path + queryString(opts.query);
@@ -156,6 +177,7 @@ export class PredyxClient {
     const idempotencyKey = opts.idempotencyKey ?? (opts.idempotent ? randomUUID() : undefined);
     const canRetry = method === 'GET' || !!idempotencyKey;
     let attempt = 0;
+    let clockRetried = false;
     const started = performance.now();
     const timing = (status: number | null, attemptStart: number, res?: Response) =>
       this.reportTiming(
@@ -180,7 +202,7 @@ export class PredyxClient {
         pathAndQuery,
         body,
         idempotencyKey,
-        nowSeconds: Math.floor(this.now() / 1000),
+        nowSeconds: Math.floor((this.now() + this.offsetMs) / 1000),
       });
       let res: Response;
       try {
@@ -205,6 +227,29 @@ export class PredyxClient {
         return parsed as T;
       }
       const error = new PredyxApiError(res.status, parsed, res.headers.get('x-request-id'));
+      // The bridge refused the timestamp before doing anything, so sending again is safe for any
+      // route: once, newly signed (fresh nonce, same Idempotency-Key), with the learned offset.
+      if (res.status === 401 && error.code === 'stale_timestamp' && !clockRetried) {
+        const serverMs = serverTimeOf(res, parsed);
+        if (serverMs !== null) {
+          const offset = serverMs - this.now();
+          if (Math.abs(offset) > MAX_CLOCK_CORRECTION_MS) {
+            timing(res.status, attemptStart, res);
+            throw new PredyxApiError(
+              res.status,
+              {
+                ...(parsed && typeof parsed === 'object' ? parsed : {}),
+                error: 'stale_timestamp',
+                message: `this server's clock is ${Math.round(Math.abs(offset) / 1000)} s ${offset < 0 ? 'ahead of' : 'behind'} the bridge's; more than an hour is not corrected: fix the server clock (NTP)`,
+              },
+              res.headers.get('x-request-id'),
+            );
+          }
+          this.offsetMs = offset;
+          clockRetried = true;
+          continue;
+        }
+      }
       if (canRetry && error.isRetryable && attempt < this.retries) {
         await this.sleep(backoff(attempt++, res.headers.get('retry-after')));
         continue;
