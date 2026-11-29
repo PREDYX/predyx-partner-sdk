@@ -154,7 +154,8 @@ const schemasSource = (importPath: string) =>
   `import type { RequestOperation } from '${importPath}';\n\n` +
   `export const PARTNER_API_VERSION = ${JSON.stringify(String((doc.info as Json)?.version ?? ''))};\n\n` +
   `export const PARTNER_REQUEST_OPERATIONS: readonly RequestOperation[] = ${JSON.stringify(operations, null, 2)};\n`;
-const validatorSource = readFileSync(resolve(sdk, 'openapi/partner-request-validator.ts'), 'utf8');
+// LF everywhere: a Windows checkout (core.autocrlf) gives CRLF, the copies are compared as LF.
+const validatorSource = readFileSync(resolve(sdk, 'openapi/partner-request-validator.ts'), 'utf8').replace(/\r\n/g, '\n');
 
 const files: Array<{ file: string; content: string }> = [
   { file: resolve(sdk, 'openapi/partner-request-schemas.ts'), content: schemasSource('./partner-request-validator.ts') },
