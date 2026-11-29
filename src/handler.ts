@@ -46,6 +46,7 @@ const MARKET = /^[0-9a-f-]{36}$/i;
  *
  *   GET  /markets                      GET /markets/:id
  *   GET  /markets/:id/prices|chart|orderbook|trades
+ *   GET  /markets/:id/quote?outcomeId=&amountSats=
  *   GET  /prices?marketIds=a,b,c       (up to 50 markets in one call)
  *   GET  /categories
  *   GET  /markets?status=&sort=&category=&type=&pricing=&q=&limit=&cursor=
@@ -102,6 +103,11 @@ export function createHandler(o: HandlerOptions): (req: HandlerRequest) => Promi
         if (parts.length === 3 && parts[2] === 'chart') {
           const period = pick(q.period, ['15m', '1d', '1w', '1m', '1y', 'all']) ?? '1d';
           return ok(await shared(`chart ${id} ${period}`, () => o.client.markets.chart(id, period)));
+        }
+        if (parts.length === 3 && parts[2] === 'quote' && q.outcomeId && q.amountSats && /^[1-9]\d{0,12}$/.test(q.amountSats)) {
+          const outcomeId = q.outcomeId;
+          const amountSats = q.amountSats;
+          return ok(await shared(`quote ${id} ${outcomeId} ${amountSats}`, () => o.client.markets.quote(id, { outcomeId, amountSats })));
         }
         if (parts.length === 3 && parts[2] === 'orderbook' && q.outcomeId) {
           const outcomeId = q.outcomeId;

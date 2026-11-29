@@ -1200,6 +1200,43 @@ export const PARTNER_REQUEST_OPERATIONS: readonly RequestOperation[] = [
   },
   {
     "method": "GET",
+    "path": "/v1/markets/{marketId}/quote",
+    "pathParams": {
+      "marketId": {
+        "type": "string",
+        "format": "uuid"
+      }
+    },
+    "query": {
+      "outcomeId": {
+        "schema": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F-]{36}$"
+        },
+        "required": true
+      },
+      "side": {
+        "schema": {
+          "type": "string",
+          "enum": [
+            "buy"
+          ]
+        },
+        "required": false
+      },
+      "amountSats": {
+        "schema": {
+          "type": "string",
+          "pattern": "^[1-9]\\d{0,12}$"
+        },
+        "required": true
+      }
+    },
+    "body": null,
+    "bodyRequired": false
+  },
+  {
+    "method": "GET",
     "path": "/v1/markets/{marketId}/chart",
     "pathParams": {
       "marketId": {

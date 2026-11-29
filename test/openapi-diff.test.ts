@@ -64,7 +64,7 @@ describe('OpenAPI breaking-change check', () => {
 
   it('new operations and new optional request fields are not breaking', () => {
     const head = load();
-    head.paths['/v1/markets/{marketId}/quote'] = { get: { responses: { '200': { description: 'x' } } } };
+    head.paths['/v1/markets/{marketId}/insights'] = { get: { responses: { '200': { description: 'x' } } } };
     head.components.schemas.TradeRequest.properties.note = { type: 'string' };
     assert.deepEqual(breaking(load(), head), []);
   });

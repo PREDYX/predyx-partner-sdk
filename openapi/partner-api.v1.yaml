@@ -1429,6 +1429,49 @@ paths:
         '429': { $ref: '#/components/responses/RateLimited' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /v1/markets/{marketId}/quote:
+    parameters:
+      - $ref: '#/components/parameters/MarketIdPath'
+    get:
+      tags: [prices]
+      operationId: getMarketQuote
+      summary: What a market buy would get now (shares, average price, price impact, fees)
+      description: |
+        Predyx's own budget quote, the one its trade panel shows: the order book first, then the
+        curve, with this market's fees and the fixed fee. The trade can differ when the price moves
+        before it runs. `amountSats` is the whole stake, fees included, exactly as `POST /v1/trades`
+        takes it. Only `side=buy` for now.
+      x-predyx-scope: markets
+      x-predyx-limit-class: read
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      parameters:
+        - name: outcomeId
+          in: query
+          required: true
+          schema: { type: string, pattern: '^[0-9a-fA-F-]{36}$' }
+        - name: side
+          in: query
+          schema: { type: string, enum: [buy], default: buy }
+        - name: amountSats
+          in: query
+          required: true
+          description: The whole stake (fees included), whole sats, as in POST /v1/trades.
+          schema: { type: string, pattern: '^[1-9]\d{0,12}$' }
+      responses:
+        '200':
+          description: The quote.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Quote' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /v1/markets/{marketId}/chart:
     parameters:
       - $ref: '#/components/parameters/MarketIdPath'
@@ -2643,6 +2686,24 @@ components:
         change1d: { type: [number, 'null'], description: Same over the last day. }
         high1d: { type: [number, 'null'], description: "The day's highest price (probability, 0-1, like price)." }
         low1d: { type: [number, 'null'], description: "The day's lowest price (probability, 0-1)." }
+    Quote:
+      type: object
+      required: [marketId, outcomeId, side, amountSats, shares, costSats, feeSats, totalSats, averagePrice, price, priceImpact, fromBookShares, fromCurveShares, maxPayoutSats]
+      properties:
+        marketId: { type: string }
+        outcomeId: { type: string }
+        side: { type: string, enum: [buy] }
+        amountSats: { $ref: '#/components/schemas/Sats' }
+        shares: { type: integer, minimum: 0, description: Shares the stake buys now (0 when nothing can fill). }
+        costSats: { allOf: [{ $ref: '#/components/schemas/Sats' }], description: Principal actually used (can be below amountSats on a thin book). }
+        feeSats: { allOf: [{ $ref: '#/components/schemas/Sats' }], description: The market fee plus the fixed fee. }
+        totalSats: { allOf: [{ $ref: '#/components/schemas/Sats' }], description: What the buy would take from the balance (costSats + feeSats; 0 when nothing fills). }
+        averagePrice: { type: [number, 'null'], description: costSats / shares. }
+        price: { type: [number, 'null'], description: The outcome's current price. }
+        priceImpact: { type: [number, 'null'], description: '(averagePrice - price) / price, e.g. 0.031 = 3.1 % above the current price.' }
+        fromBookShares: { type: integer, minimum: 0, description: Shares filled from resting orders. }
+        fromCurveShares: { type: integer, minimum: 0, description: Shares from the LMSR curve. }
+        maxPayoutSats: { allOf: [{ $ref: '#/components/schemas/Sats' }], description: 'What the shares pay if the outcome wins (1 sat per share, before the win fee).' }
     MarketPrices:
       type: object
       required: [marketId, outcomes, updatedAt]

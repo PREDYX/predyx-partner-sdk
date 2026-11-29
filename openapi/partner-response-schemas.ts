@@ -5048,6 +5048,107 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
       }
     }
   },
+  "GET /v1/markets/{marketId}/quote": {
+    "200": {
+      "type": "object",
+      "required": [
+        "marketId",
+        "outcomeId",
+        "side",
+        "amountSats",
+        "shares",
+        "costSats",
+        "feeSats",
+        "totalSats",
+        "averagePrice",
+        "price",
+        "priceImpact",
+        "fromBookShares",
+        "fromCurveShares",
+        "maxPayoutSats"
+      ],
+      "properties": {
+        "marketId": {
+          "type": "string"
+        },
+        "outcomeId": {
+          "type": "string"
+        },
+        "side": {
+          "type": "string",
+          "enum": [
+            "buy"
+          ]
+        },
+        "amountSats": {
+          "type": "string",
+          "pattern": "^-?\\d+$"
+        },
+        "shares": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "costSats": {
+          "allOf": [
+            {
+              "type": "string",
+              "pattern": "^-?\\d+$"
+            }
+          ]
+        },
+        "feeSats": {
+          "allOf": [
+            {
+              "type": "string",
+              "pattern": "^-?\\d+$"
+            }
+          ]
+        },
+        "totalSats": {
+          "allOf": [
+            {
+              "type": "string",
+              "pattern": "^-?\\d+$"
+            }
+          ]
+        },
+        "averagePrice": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "price": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "priceImpact": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fromBookShares": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "fromCurveShares": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxPayoutSats": {
+          "allOf": [
+            {
+              "type": "string",
+              "pattern": "^-?\\d+$"
+            }
+          ]
+        }
+      }
+    }
+  },
   "GET /v1/markets/{marketId}/chart": {
     "200": {
       "type": "object",

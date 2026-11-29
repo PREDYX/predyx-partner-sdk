@@ -291,6 +291,19 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
         const points = m.outcomes.flatMap((x) => [t - 3600, t].map((time) => ({ outcomeId: x.outcomeId, time, price: x.price, open: x.price, high: x.price, low: x.price, close: x.price })));
         return { status: 200, body: { marketId: m.marketId, period, points } };
       }
+      if (method === 'GET' && c === 'quote') {
+        const outcome = m.outcomes.find((x) => x.outcomeId === q.get('outcomeId'));
+        const sats = amount(q.get('amountSats'));
+        if (!outcome) return err(404, 'NOT_FOUND', 'Outcome not found');
+        if (sats === null) return err(400, 'BAD_REQUEST', 'amountSats must be a positive whole number of sats');
+        // fixed price, no fees in test mode
+        const shares = Math.floor(Number(sats) / outcome.price);
+        const cost = Math.floor(shares * outcome.price);
+        return {
+          status: 200,
+          body: { marketId: m.marketId, outcomeId: outcome.outcomeId, side: 'buy', amountSats: sats.toString(), shares, costSats: String(cost), feeSats: '0', totalSats: String(cost), averagePrice: shares ? cost / shares : null, price: outcome.price, priceImpact: 0, fromBookShares: 0, fromCurveShares: shares, maxPayoutSats: String(shares) },
+        };
+      }
       if (method === 'GET' && c === 'orderbook') return { status: 200, body: { marketId: m.marketId, outcomeId: q.get('outcomeId') ?? '', bids: [], asks: [], sequence: 0 } };
       if (method === 'GET' && c === 'trades') return { status: 200, body: { trades: m.trades.slice(0, Number(q.get('limit') ?? 50) || 50), nextCursor: null } };
     }
