@@ -1728,10 +1728,16 @@ components:
 
   responses:
     BadRequest:
-      description: 'Service validation error (unknown fields -> `Unknown fields in request: <fields>`).'
+      description: |
+        `invalid_request`: the request does not match this document (unknown field or query
+        parameter, wrong type, missing field, malformed path id; checked by the bridge for query
+        and path and by the service for everything), or a service format error (`Error`).
       content:
         application/json:
-          schema: { $ref: '#/components/schemas/Error' }
+          schema:
+            oneOf:
+              - { $ref: '#/components/schemas/InvalidRequestError' }
+              - { $ref: '#/components/schemas/Error' }
     Unauthorized:
       description: Bridge authentication failure (see `BridgeError`).
       content:
@@ -1814,6 +1820,27 @@ components:
             - type: array
               items: { type: string }
         error: { type: string, description: NestJS status text (uncoded errors only). }
+    InvalidRequestError:
+      type: object
+      additionalProperties: false
+      required: [error, message, details]
+      description: The request does not match this document. Submitted values are never echoed.
+      properties:
+        error: { type: string, const: invalid_request }
+        message: { type: string, example: 'Unknown field: maxPrice' }
+        details:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            additionalProperties: false
+            required: [in, path, rule]
+            properties:
+              in: { type: string, enum: [body, query, path] }
+              path: { type: string, description: 'JSON pointer in the body, or the parameter name (`?` when the name is not a plain identifier).' }
+              rule:
+                type: string
+                enum: [unknown_field, unknown_parameter, repeated_parameter, required, type, enum, pattern, format, minimum, maximum, min_length, max_length, min_items, max_items, min_properties, invalid_json, bad_encoding]
     BridgeError:
       type: object
       additionalProperties: false
