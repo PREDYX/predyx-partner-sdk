@@ -5,6 +5,19 @@ All notable changes to `@predyx/partner-sdk`. Versions follow the policy in
 
 ## 0.1.0 (unreleased)
 
+### Strict request validation (2026-11-29) — behaviour change
+
+- Every request is now checked against `openapi/partner-api.v1.yaml`. An unknown body field, a
+  wrong type, a missing required field, an unknown or repeated query parameter, or a malformed
+  path id answers `400` with one shape:
+  `{"error":"invalid_request","message":"Unknown field: maxPrice","details":[{"in":"body","path":"/maxPrice","rule":"unknown_field"}]}`.
+- **Before, some of these were silently dropped** (unknown fields on `POST /v1/trades` and
+  `POST /v1/orders`) **or ignored** (unknown query parameters, unknown fields on market and
+  resolution routes). If your integration sends extra fields, they now fail instead.
+- The SDK's typed calls only send fields the document defines (checked in the test suite).
+- `openapi/partner-request-schemas.ts` and `openapi/partner-request-validator.ts` (generated with
+  `npm run schemas`) let you run the same check yourself before sending.
+
 First version, for the bridge API v1 (`https://bridge.predyx.com/v1`, contract in
 `openapi/partner-api.v1.yaml`, still a draft).
 

@@ -22,7 +22,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --test --test-reporter=spec test/*.test.ts",
     "test:contract": "node test/contract/routes-vs-openapi.ts",
-    "test:pack": "node scripts/pack-check.ts"
+    "test:pack": "node scripts/pack-check.ts",
+    "schemas": "node scripts/gen-request-schemas.ts"
   },
   "peerDependencies": {
     "socket.io-client": "^4.7.0"
@@ -41,6 +42,7 @@
   "devDependencies": {
     "@types/node": "^22.15.30",
     "socket.io-client": "^4.8.1",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "yaml": "2.9.0"
   }
 }
