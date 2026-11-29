@@ -11,11 +11,17 @@ jobs:
     steps:
       - checkout
       - run: npm ci --no-audit --no-fund
+      - run:
+          name: bridge-auth next to this repo (route list; the tests use its real verifier)
+          command: git clone --depth 1 "$BRIDGE_AUTH_REPO" ../bridge-auth
       - run: npm run typecheck
       - run: npm test
       - run:
-          name: Route contract (needs bridge-auth's route list)
-          command: git clone --depth 1 "$BRIDGE_AUTH_REPO" ../bridge-auth && npm run test:contract
+          name: Route contract (bridge-auth's route list against the API document)
+          command: npm run test:contract
+      - run:
+          name: Breaking changes in the API document (against master)
+          command: git fetch --depth 50 origin master && npm run openapi:diff -- --base origin/master
       - run:
           name: Pack, install into an empty folder, import
           command: npm run test:pack
