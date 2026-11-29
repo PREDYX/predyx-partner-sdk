@@ -141,6 +141,8 @@ export function createHandler(o: HandlerOptions): (req: HandlerRequest) => Promi
         if (parts.length === 1) return ok(await o.client.users.get(id));
         if (parts[1] === 'positions') return ok(await o.client.users.positions(id, { status: pick(q.status, ['open', 'closed', 'resoluted', 'exited', 'all']), page: num(q.page), limit: num(q.limit) }));
         if (parts[1] === 'orders' && q.marketId) return ok(await o.client.users.orders(id, q.marketId));
+        // open orders in every market, paged
+        if (parts[1] === 'orders') return ok(await o.client.users.orders(id, undefined, { page: num(q.page), limit: num(q.limit) }));
         if (parts[1] === 'transactions') {
           const page = (await o.client.users.transactions(id, { limit: num(q.limit), cursor: q.cursor })) as { entries?: Array<Record<string, unknown>>; nextCursor?: unknown };
           return ok({ transactions: (page.entries ?? []).map(userTransaction), nextCursor: page.nextCursor ?? null });

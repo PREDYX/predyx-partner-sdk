@@ -267,7 +267,11 @@ export class PredyxClient {
     transactions: (externalUserId: string, q: { limit?: number; cursor?: string } = {}) => this.request<Json>('GET', `/v1/users/${enc(externalUserId)}/transactions`, { query: q }),
     positions: (externalUserId: string, q: { status?: 'open' | 'closed' | 'resoluted' | 'exited' | 'all'; page?: number; limit?: number } = {}) =>
       this.request<Json>('GET', `/v1/users/${enc(externalUserId)}/positions`, { query: q }),
-    orders: (externalUserId: string, marketId: string) => this.request<Json>('GET', `/v1/users/${enc(externalUserId)}/orders`, { query: { marketId } }),
+    /** With marketId: all orders in that market. Without: open orders in every market, paged (page 1-20, limit 1-50). */
+    orders: (externalUserId: string, marketId?: string, page: { page?: number; limit?: number } = {}) =>
+      this.request<Json>('GET', '/v1/users/' + enc(externalUserId) + '/orders', {
+        query: marketId ? { marketId } : { page: page.page === undefined ? undefined : String(page.page), limit: page.limit === undefined ? undefined : String(page.limit) },
+      }),
   };
 
   statements = (q: StatementQuery = {}) =>

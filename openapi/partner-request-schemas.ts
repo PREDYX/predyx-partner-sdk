@@ -281,7 +281,21 @@ export const PARTNER_REQUEST_OPERATIONS: readonly RequestOperation[] = [
         "schema": {
           "type": "string"
         },
-        "required": true
+        "required": false
+      },
+      "page": {
+        "schema": {
+          "type": "string",
+          "pattern": "^[1-9]\\d{0,1}$"
+        },
+        "required": false
+      },
+      "limit": {
+        "schema": {
+          "type": "string",
+          "pattern": "^[1-9]\\d{0,1}$"
+        },
+        "required": false
       }
     },
     "body": null,

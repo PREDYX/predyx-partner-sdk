@@ -345,8 +345,13 @@ paths:
     get:
       tags: [users]
       operationId: listUserOrders
-      summary: A sub-user's orders in one market (prediction-service)
-      description: All orders of the user in the market; no pagination. A market of another partner is `404`.
+      summary: A sub-user's orders in one market, or open orders in every market (prediction-service)
+      description: |
+        - With `marketId`: all of the user's orders in that market, no pagination. A market of
+          another partner is `404`.
+        - Without `marketId`: the user's open limit and stop orders in every market, most recently
+          active first, a page at a time (`page` 1-20, `limit` 1-50, default 20). The answer then
+          carries `page`, `limit`, `total` and `hasMore`.
       x-predyx-scope: balances
       x-predyx-limit-class: read
       x-predyx-idempotency: none
@@ -355,9 +360,16 @@ paths:
       parameters:
         - name: marketId
           in: query
-          required: true
-          description: Missing -> `400 marketId is required`.
+          description: One market (all its orders). Without it, open orders in every market, paged.
           schema: { type: string }
+        - name: page
+          in: query
+          description: Without marketId only. 1-20, default 1.
+          schema: { type: string, pattern: '^[1-9]\d{0,1}$' }
+        - name: limit
+          in: query
+          description: Without marketId only. 1-50, default 20.
+          schema: { type: string, pattern: '^[1-9]\d{0,1}$' }
       responses:
         '200':
           description: The orders.
@@ -2873,6 +2885,10 @@ components:
         orders:
           type: array
           items: { $ref: '#/components/schemas/PartnerOrder' }
+        page: { type: integer, minimum: 1, description: Without marketId only. }
+        limit: { type: integer, minimum: 1, description: Without marketId only. }
+        total: { type: integer, minimum: 0, description: 'Without marketId only: open orders in every market.' }
+        hasMore: { type: boolean, description: Without marketId only. }
     PlacementResult:
       type: object
       required: [accepted, order]
