@@ -2741,7 +2741,7 @@ components:
           type: array
           items: { $ref: '#/components/schemas/OutcomePrice' }
         updatedAt: { type: [string, 'null'], format: date-time }
-        volumeSats: { allOf: [{ $ref: '#/components/schemas/Sats' }], description: Market volume as of this price (also on the stream's price event, so stats can be live). }
+        volumeSats: { allOf: [{ $ref: '#/components/schemas/Sats' }], description: "Market volume as of this price (also on the stream's price event: live stats)." }
         traderCount: { type: integer, minimum: 0, description: Traders in the market as of this price. }
     ChartPoint:
       type: object

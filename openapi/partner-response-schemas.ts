@@ -4952,6 +4952,18 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
             "null"
           ],
           "format": "date-time"
+        },
+        "volumeSats": {
+          "allOf": [
+            {
+              "type": "string",
+              "pattern": "^-?\\d+$"
+            }
+          ]
+        },
+        "traderCount": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     }
@@ -5041,6 +5053,18 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                   "null"
                 ],
                 "format": "date-time"
+              },
+              "volumeSats": {
+                "allOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^-?\\d+$"
+                  }
+                ]
+              },
+              "traderCount": {
+                "type": "integer",
+                "minimum": 0
               }
             }
           }
