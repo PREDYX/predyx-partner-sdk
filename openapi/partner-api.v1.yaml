@@ -2696,7 +2696,7 @@ components:
         amountSats: { $ref: '#/components/schemas/Sats' }
         shares: { type: integer, minimum: 0, description: Shares the stake buys now (0 when nothing can fill). }
         costSats: { allOf: [{ $ref: '#/components/schemas/Sats' }], description: Principal actually used (can be below amountSats on a thin book). }
-        feeSats: { allOf: [{ $ref: '#/components/schemas/Sats' }], description: The market fee plus the fixed fee. }
+        feeSats: { allOf: [{ $ref: '#/components/schemas/Sats' }], description: 'The market fee (inside the stake: fewer shares, the sats stay in the market) plus the fixed fee.' }
         totalSats: { allOf: [{ $ref: '#/components/schemas/Sats' }], description: What the buy would take from the balance (costSats + feeSats; 0 when nothing fills). }
         averagePrice: { type: [number, 'null'], description: costSats / shares. }
         price: { type: [number, 'null'], description: The outcome's current price. }
