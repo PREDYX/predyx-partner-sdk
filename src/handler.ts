@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { PredyxClient } from './client.ts';
 import { PredyxApiError } from './errors.ts';
 
@@ -27,6 +28,13 @@ export interface HandlerOptions {
   getUserId: (req: HandlerRequest) => string | null | Promise<string | null>;
   /** Off: the UI kit can read but not trade. Default on. */
   allowTrading?: boolean;
+  /**
+   * How long market reads (lists, markets, prices, charts, order books, recent trades) are served
+   * from memory, in ms. Every visitor shares the partner's read limit at the bridge, so the same
+   * read is sent once per window, and identical reads in flight are sent once. Default 2000;
+   * 0 turns it off. Reads of the signed-in user are never cached.
+   */
+  cacheMs?: number;
 }
 
 const MARKET = /^[0-9a-f-]{36}$/i;
@@ -37,12 +45,28 @@ const MARKET = /^[0-9a-f-]{36}$/i;
  * the partner's own session. The API key stays on the server.
  *
  *   GET  /markets                      GET /markets/:id
- *   GET  /markets/:id/prices|chart|orderbook
+ *   GET  /markets/:id/prices|chart|orderbook|trades
+ *   GET  /prices?marketIds=a,b,c       (up to 50 markets in one call)
  *   GET  /me                           GET /me/positions        GET /me/orders?marketId=
+ *   GET  /me/transactions
  *   POST /trades                       POST /orders             DELETE /orders/:id
  */
 export function createHandler(o: HandlerOptions): (req: HandlerRequest) => Promise<HandlerResponse> {
   const trading = o.allowTrading ?? true;
+  const cacheMs = Math.max(0, o.cacheMs ?? 2000);
+  const cache = new Map<string, { at: number; value: Promise<unknown> }>();
+  /** Market reads: one bridge call per key and window, shared by every visitor. */
+  const shared = <T>(key: string, load: () => Promise<T>): Promise<T> => {
+    if (cacheMs === 0) return load();
+    const now = Date.now();
+    const hit = cache.get(key);
+    if (hit && now - hit.at < cacheMs) return hit.value as Promise<T>;
+    const value = load();
+    cache.set(key, { at: now, value });
+    value.catch(() => cache.delete(key));
+    if (cache.size > 5000) for (const [k, v] of cache) if (now - v.at >= cacheMs) cache.delete(k);
+    return value;
+  };
   return async (req) => {
     const method = req.method.toUpperCase();
     const parts = req.path.replace(/^\/+|\/+$/g, '').split('/').filter(Boolean);
@@ -56,13 +80,34 @@ export function createHandler(o: HandlerOptions): (req: HandlerRequest) => Promi
     try {
       // Markets (read only, no user needed).
       if (method === 'GET' && parts[0] === 'markets') {
-        if (parts.length === 1) return ok(await o.client.markets.list({ status: pick(q.status, ['all', 'open', 'resolved']), limit: num(q.limit), cursor: q.cursor }));
+        if (parts.length === 1) {
+          const lq = { status: pick(q.status, ['all', 'open', 'resolved']), limit: num(q.limit), cursor: q.cursor };
+          return ok(await shared(`markets ${JSON.stringify(lq)}`, () => o.client.markets.list(lq)));
+        }
         const id = parts[1] ?? '';
         if (!MARKET.test(id)) return { status: 404, body: { error: 'not_found' } };
-        if (parts.length === 2) return ok(await o.client.markets.get(id));
-        if (parts.length === 3 && parts[2] === 'prices') return ok(await o.client.markets.prices(id));
-        if (parts.length === 3 && parts[2] === 'chart') return ok(await o.client.markets.chart(id, pick(q.period, ['15m', '1d', '1w', '1m', '1y', 'all']) ?? '1d'));
-        if (parts.length === 3 && parts[2] === 'orderbook' && q.outcomeId) return ok(await o.client.markets.orderbook(id, q.outcomeId));
+        if (parts.length === 2) return ok(await shared(`market ${id}`, () => o.client.markets.get(id)));
+        if (parts.length === 3 && parts[2] === 'prices') return ok(await shared(`prices ${id}`, () => o.client.markets.prices(id)));
+        if (parts.length === 3 && parts[2] === 'chart') {
+          const period = pick(q.period, ['15m', '1d', '1w', '1m', '1y', 'all']) ?? '1d';
+          return ok(await shared(`chart ${id} ${period}`, () => o.client.markets.chart(id, period)));
+        }
+        if (parts.length === 3 && parts[2] === 'orderbook' && q.outcomeId) {
+          const outcomeId = q.outcomeId;
+          return ok(await shared(`book ${id} ${outcomeId}`, () => o.client.markets.orderbook(id, outcomeId)));
+        }
+        if (parts.length === 3 && parts[2] === 'trades') {
+          const limit = Math.min(Math.max(num(q.limit) ?? 30, 1), 100);
+          const page = (await shared(`trades ${id} ${limit}`, () => o.client.markets.trades(id, { limit }))) as { trades?: Array<Record<string, unknown>>; nextCursor?: unknown };
+          // Never the partner's user ids in a browser: a stable alias per user, "you" for the viewer.
+          const me = await Promise.resolve(o.getUserId(req)).catch(() => null);
+          return ok({ trades: (page.trades ?? []).map((t) => publicTrade(t, me)), nextCursor: page.nextCursor ?? null });
+        }
+      }
+      if (method === 'GET' && parts.length === 1 && parts[0] === 'prices') {
+        const ids = [...new Set(String(q.marketIds ?? '').split(',').filter((x) => MARKET.test(x)))].sort().slice(0, 50);
+        if (!ids.length) return ok({ prices: [] });
+        return ok(await shared(`prices-many ${ids.join(',')}`, () => o.client.prices.many(ids)));
       }
       // The signed-in user.
       if (method === 'GET' && parts[0] === 'me') {
@@ -70,6 +115,7 @@ export function createHandler(o: HandlerOptions): (req: HandlerRequest) => Promi
         if (parts.length === 1) return ok(await o.client.users.get(id));
         if (parts[1] === 'positions') return ok(await o.client.users.positions(id, { status: pick(q.status, ['open', 'closed', 'resoluted', 'exited', 'all']), page: num(q.page), limit: num(q.limit) }));
         if (parts[1] === 'orders' && q.marketId) return ok(await o.client.users.orders(id, q.marketId));
+        if (parts[1] === 'transactions') return ok(await o.client.users.transactions(id, { limit: num(q.limit), cursor: q.cursor }));
       }
       if (trading && method === 'POST' && parts.length === 1 && (parts[0] === 'trades' || parts[0] === 'orders')) {
         const id = await user();
@@ -102,6 +148,14 @@ class HandlerError extends Error {
 }
 
 const ok = (body: unknown, status = 200): HandlerResponse => ({ status, body });
+
+/** A recent trade for the browser: the trader as a stable alias (never the partner's user id). */
+function publicTrade(t: Record<string, unknown>, me: string | null): Record<string, unknown> {
+  const user = typeof t.externalUserId === 'string' ? t.externalUserId : null;
+  const trader = user === null ? null : user === me ? 'you' : `trader-${createHash('sha256').update(user).digest('hex').slice(0, 6)}`;
+  const { externalUserId: _hidden, ...rest } = t;
+  return { ...rest, trader };
+}
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const num = (v?: string) => (v === undefined || v === '' || !Number.isFinite(Number(v)) ? undefined : Number(v));
 function pick<T extends string>(v: string | undefined, allowed: readonly T[]): T | undefined {

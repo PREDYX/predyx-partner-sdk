@@ -128,6 +128,7 @@ describe('the SDK only sends what the schema defines', () => {
     await c.markets.trades(MARKET, { limit: 10 });
     await c.markets.pnl(MARKET, 'weekly');
     await c.markets.prices(MARKET);
+    await c.prices.many([MARKET, OUTCOME]);
     await c.markets.chart(MARKET, '1d');
     await c.markets.orderbook(MARKET, OUTCOME);
     await c.markets.resolve(MARKET, OUTCOME);

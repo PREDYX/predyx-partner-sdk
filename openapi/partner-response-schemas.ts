@@ -393,7 +393,12 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
               "boughtSats",
               "soldSats",
               "marketResolved",
-              "lastTradeAt"
+              "lastTradeAt",
+              "currentPrice",
+              "valueSats",
+              "pnlSats",
+              "pnlPercent",
+              "winner"
             ],
             "properties": {
               "marketId": {
@@ -444,6 +449,46 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                   "null"
                 ],
                 "format": "date-time"
+              },
+              "currentPrice": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "valueSats": {
+                "allOf": [
+                  {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^-?\\d+$"
+                  }
+                ]
+              },
+              "pnlSats": {
+                "allOf": [
+                  {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^-?\\d+$"
+                  }
+                ]
+              },
+              "pnlPercent": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "winner": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               }
             }
           }
@@ -4815,7 +4860,11 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
             "type": "object",
             "required": [
               "outcomeId",
-              "price"
+              "price",
+              "change1h",
+              "change1d",
+              "high1d",
+              "low1d"
             ],
             "properties": {
               "outcomeId": {
@@ -4835,6 +4884,30 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                   "number",
                   "null"
                 ]
+              },
+              "change1h": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "change1d": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "high1d": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "low1d": {
+                "type": [
+                  "number",
+                  "null"
+                ]
               }
             }
           }
@@ -4845,6 +4918,98 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
             "null"
           ],
           "format": "date-time"
+        }
+      }
+    }
+  },
+  "GET /v1/prices": {
+    "200": {
+      "type": "object",
+      "required": [
+        "prices"
+      ],
+      "properties": {
+        "prices": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "required": [
+              "marketId",
+              "outcomes",
+              "updatedAt"
+            ],
+            "properties": {
+              "marketId": {
+                "type": "string"
+              },
+              "outcomes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "outcomeId",
+                    "price",
+                    "change1h",
+                    "change1d",
+                    "high1d",
+                    "low1d"
+                  ],
+                  "properties": {
+                    "outcomeId": {
+                      "type": "string"
+                    },
+                    "price": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "noOutcomeId": {
+                      "type": "string"
+                    },
+                    "noPrice": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "change1h": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "change1d": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "high1d": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "low1d": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              },
+              "updatedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              }
+            }
+          }
         }
       }
     }

@@ -1126,6 +1126,22 @@ export const PARTNER_REQUEST_OPERATIONS: readonly RequestOperation[] = [
   },
   {
     "method": "GET",
+    "path": "/v1/prices",
+    "pathParams": {},
+    "query": {
+      "marketIds": {
+        "schema": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F-]{36}(,[0-9a-fA-F-]{36}){0,49}$"
+        },
+        "required": true
+      }
+    },
+    "body": null,
+    "bodyRequired": false
+  },
+  {
+    "method": "GET",
     "path": "/v1/markets/{marketId}/chart",
     "pathParams": {
       "marketId": {

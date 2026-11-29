@@ -291,6 +291,15 @@ export class PredyxClient {
 
   // ----------------------------------------------------------- markets
 
+  /**
+   * Prices and 1h / 1d changes of up to 50 markets in one call (for lists: one call per page, not
+   * one per market). Ids that are not yours are left out.
+   */
+  prices = {
+    many: (marketIds: string[]) =>
+      this.request<{ prices: Json[] }>('GET', '/v1/prices', { query: { marketIds: [...new Set(marketIds)].slice(0, 50).join(',') } }),
+  };
+
   markets = {
     create: (body: CreateMarketRequest, o: { idempotencyKey?: string } = {}) =>
       this.request<Market & { funded: boolean }>('POST', '/v1/markets', { body: normaliseLiquidity(body), idempotent: true, ...o }),

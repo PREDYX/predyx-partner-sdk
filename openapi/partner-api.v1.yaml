@@ -1331,6 +1331,45 @@ paths:
         '429': { $ref: '#/components/responses/RateLimited' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /v1/prices:
+    get:
+      tags: [prices]
+      operationId: getManyMarketPrices
+      summary: Prices and changes of up to 50 markets in one call
+      description: |
+        For market lists: one call per page instead of one per market. Ids that are not this
+        partner's, or do not exist, are left out of the answer (no error). Same outcome fields as
+        `GET /v1/markets/{marketId}/prices`, including `change1h` / `change1d` / `high1d` / `low1d`.
+      x-predyx-scope: markets
+      x-predyx-limit-class: read
+      x-predyx-idempotency: none
+      security:
+        - PredyxSignature: []
+      parameters:
+        - name: marketIds
+          in: query
+          required: true
+          description: Comma-separated market ids (UUID), at most 50.
+          schema: { type: string, pattern: '^[0-9a-fA-F-]{36}(,[0-9a-fA-F-]{36}){0,49}$' }
+      responses:
+        '200':
+          description: The prices of the partner's markets among the ids, in the order given.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [prices]
+                properties:
+                  prices:
+                    type: array
+                    maxItems: 50
+                    items: { $ref: '#/components/schemas/MarketPrices' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /v1/markets/{marketId}/chart:
     parameters:
       - $ref: '#/components/parameters/MarketIdPath'
@@ -2535,12 +2574,16 @@ components:
     # ---------------------------------------------------------------- prices
     OutcomePrice:
       type: object
-      required: [outcomeId, price]
+      required: [outcomeId, price, change1h, change1d, high1d, low1d]
       properties:
         outcomeId: { type: string }
         price: { type: [number, 'null'] }
         noOutcomeId: { type: string, description: Multiple markets only. }
         noPrice: { type: [number, 'null'], description: Multiple markets only. }
+        change1h: { type: [number, 'null'], description: 'Change of price over the last hour in percentage points on the 0-100 scale ((p_now - p_then) x 100), as on Predyx cards; null without history.' }
+        change1d: { type: [number, 'null'], description: Same over the last day. }
+        high1d: { type: [number, 'null'], description: The day's highest price (percentage points). }
+        low1d: { type: [number, 'null'], description: The day's lowest price (percentage points). }
     MarketPrices:
       type: object
       required: [marketId, outcomes, updatedAt]

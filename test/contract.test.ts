@@ -55,6 +55,7 @@ describe('contract checks', () => {
     await c.users.takeBack('u-1', { amountSats: 100 });
     await c.events.list({ limit: 10 });
     await c.markets.prices(m.marketId);
+    await c.prices.many([m.marketId]);
     await c.markets.chart(m.marketId, '1d');
     await c.markets.orderbook(m.marketId, m.outcomes[0]!.outcomeId);
     await c.markets.trades(m.marketId, { limit: 10 });

@@ -144,6 +144,13 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
     addMarket({ title: 'Who wins the cup final?', description: 'Sample market (test mode).', type: 'multiple', categories: ['sports'], outcomes: [{ title: 'Team A' }, { title: 'Team B' }, { title: 'Team C' }, { title: 'Team D' }], endTime: inDays(7) });
   }
 
+  // Fixed prices in test mode: no change over the hour or the day.
+  const pricesOf = (m: Market) => ({
+    marketId: m.marketId,
+    outcomes: m.outcomes.map((x) => ({ outcomeId: x.outcomeId, price: x.price, change1h: 0, change1d: 0, high1d: x.price * 100, low1d: x.price * 100 })),
+    updatedAt: m.createdAt,
+  });
+
   const order = (over: Record<string, unknown>) => ({
     orderId: randomUUID(),
     status: 'filled',
@@ -262,7 +269,7 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
       const m = b ? markets.get(b) : undefined;
       if (!m) return err(404, 'NOT_FOUND', 'Not Found');
       if (method === 'GET' && !c) return { status: 200, body: marketView(m) };
-      if (method === 'GET' && c === 'prices') return { status: 200, body: { marketId: m.marketId, outcomes: m.outcomes.map((x) => ({ outcomeId: x.outcomeId, price: x.price })), updatedAt: m.createdAt } };
+      if (method === 'GET' && c === 'prices') return { status: 200, body: pricesOf(m) };
       if (method === 'GET' && c === 'chart') {
         const period = q.get('period') ?? '1d';
         const t = Math.floor(Date.now() / 1000);
@@ -271,6 +278,10 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
       }
       if (method === 'GET' && c === 'orderbook') return { status: 200, body: { marketId: m.marketId, outcomeId: q.get('outcomeId') ?? '', bids: [], asks: [], sequence: 0 } };
       if (method === 'GET' && c === 'trades') return { status: 200, body: { trades: m.trades.slice(0, Number(q.get('limit') ?? 50) || 50), nextCursor: null } };
+    }
+    if (method === 'GET' && a === 'prices' && !b) {
+      const ids = String(q.get('marketIds') ?? '').split(',');
+      return { status: 200, body: { prices: ids.map((id) => markets.get(id)).filter((m): m is Market => !!m).map(pricesOf) } };
     }
     if (method === 'POST' && a === 'trades') {
       const u = users.get(String(body?.externalUserId));
