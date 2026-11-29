@@ -133,7 +133,10 @@ export function createHandler(o: HandlerOptions): (req: HandlerRequest) => Promi
         if (parts.length === 1) return ok(await o.client.users.get(id));
         if (parts[1] === 'positions') return ok(await o.client.users.positions(id, { status: pick(q.status, ['open', 'closed', 'resoluted', 'exited', 'all']), page: num(q.page), limit: num(q.limit) }));
         if (parts[1] === 'orders' && q.marketId) return ok(await o.client.users.orders(id, q.marketId));
-        if (parts[1] === 'transactions') return ok(await o.client.users.transactions(id, { limit: num(q.limit), cursor: q.cursor }));
+        if (parts[1] === 'transactions') {
+          const page = (await o.client.users.transactions(id, { limit: num(q.limit), cursor: q.cursor })) as { entries?: Array<Record<string, unknown>>; nextCursor?: unknown };
+          return ok({ transactions: (page.entries ?? []).map(userTransaction), nextCursor: page.nextCursor ?? null });
+        }
       }
       if (trading && method === 'POST' && parts.length === 1 && (parts[0] === 'trades' || parts[0] === 'orders')) {
         const id = await user();
@@ -167,12 +170,32 @@ class HandlerError extends Error {
 
 const ok = (body: unknown, status = 200): HandlerResponse => ({ status, body });
 
-/** A recent trade for the browser: the trader as a stable alias (never the partner's user id). */
+/**
+ * A recent trade for the browser, in the same shape as the live stream's `trade` event (the UI
+ * kit reads both): `at`, numeric `shares`, and the trader as a stable alias, never the
+ * partner's user id ("you" for the signed-in user).
+ */
 function publicTrade(t: Record<string, unknown>, me: string | null): Record<string, unknown> {
   const user = typeof t.externalUserId === 'string' ? t.externalUserId : null;
   const trader = user === null ? null : user === me ? 'you' : `trader-${createHash('sha256').update(user).digest('hex').slice(0, 6)}`;
-  const { externalUserId: _hidden, ...rest } = t;
-  return { ...rest, trader };
+  const shares = t.shares === null || t.shares === undefined || !Number.isFinite(Number(t.shares)) ? null : Number(t.shares);
+  return { tradeId: t.tradeId, side: t.side, outcomeId: t.outcomeId ?? null, shares, price: t.price ?? null, amountSats: t.amountSats ?? null, trader, at: t.createdAt ?? null };
+}
+
+/**
+ * One statement entry as a row of the signed-in user's history: what it did to the user's
+ * balance (credits minus debits of the user's legs, signed), its type, market and time.
+ */
+function userTransaction(e: Record<string, unknown>): Record<string, unknown> {
+  const legs = Array.isArray(e.legs) ? (e.legs as Array<Record<string, unknown>>) : [];
+  let net = 0n;
+  let marketId: string | null = null;
+  for (const l of legs) {
+    if (l.account === 'market' && typeof l.marketId === 'string') marketId = l.marketId;
+    if (l.account !== 'user' || !/^\d+$/.test(String(l.amountSats ?? ''))) continue;
+    net += (l.direction === 'CREDIT' ? 1n : -1n) * BigInt(String(l.amountSats));
+  }
+  return { transactionId: e.transactionId ?? null, type: e.type ?? 'UNKNOWN', amountSats: net.toString(), marketId, createdAt: e.postedAt ?? null };
 }
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const num = (v?: string) => (v === undefined || v === '' || !Number.isFinite(Number(v)) ? undefined : Number(v));

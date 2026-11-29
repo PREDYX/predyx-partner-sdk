@@ -68,5 +68,24 @@ describe('UI kit handler: shared market reads', () => {
     assert.ok(r.trades.every((t) => !('externalUserId' in t)));
     assert.deepEqual(r.trades.map((t) => t.trader === 'you').sort(), [false, true]);
     assert.match(String(r.trades.find((t) => t.trader !== 'you')!.trader), /^trader-[0-9a-f]{6}$/);
+    // the live stream's trade shape, so the UI kit reads both the same way
+    for (const t of r.trades) {
+      assert.equal(typeof t.shares, 'number');
+      assert.ok(typeof t.at === 'string' && !Number.isNaN(Date.parse(t.at as string)));
+      assert.deepEqual(Object.keys(t).sort(), ['amountSats', 'at', 'outcomeId', 'price', 'shares', 'side', 'tradeId', 'trader']);
+    }
+  });
+
+  it("the signed-in user's history: one row per move, signed, with its market", async () => {
+    const { client, handler } = setup(0, 'u-1');
+    const m = (await handler({ method: 'GET', path: '/markets' })).body as { markets: Array<{ marketId: string; outcomes: Array<{ outcomeId: string }> }> };
+    await client.users.create({ externalUserId: 'u-1' });
+    await client.users.allocate('u-1', { amountSats: 5000 });
+    await client.trades.create({ externalUserId: 'u-1', marketId: m.markets[0]!.marketId, outcomeId: m.markets[0]!.outcomes[0]!.outcomeId, side: 'buy', amountSats: 1000 });
+    const r = (await handler({ method: 'GET', path: '/me/transactions' })).body as { transactions: Array<Record<string, unknown>> };
+    assert.deepEqual(r.transactions.map((t) => [t.type, t.amountSats, t.marketId === null ? null : 'market']), [
+      ['BUY_SHARE', '-1000', 'market'],
+      ['PARTNER_ALLOCATE', '5000', null],
+    ]);
   });
 });

@@ -37,6 +37,8 @@ interface User {
   availableSats: bigint;
   createdAt: string;
   holdings: Map<string, Holding>;
+  /** Statement entries touching this user, newest first. */
+  entries: Array<Record<string, unknown>>;
 }
 
 interface Outcome {
@@ -151,6 +153,10 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
     updatedAt: m.createdAt,
   });
 
+  /** A statement entry on the user (legs as the bridge reports them). */
+  const record = (u: User, type: string, transactionId: string, legs: Array<Record<string, unknown>>) =>
+    u.entries.unshift({ transactionId, type, postedAt: now(), idempotencyKey: null, legs, display: null });
+
   const order = (over: Record<string, unknown>) => ({
     orderId: randomUUID(),
     status: 'filled',
@@ -187,7 +193,7 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
         const rows = list.map((x: { displayName?: string }, i: number) => {
           const id = ids[i]!;
           const existing = users.get(id);
-          const u = existing ?? { externalUserId: id, displayName: x?.displayName ?? null, status: 'ACTIVE' as const, availableSats: 0n, createdAt: now(), holdings: new Map() };
+          const u = existing ?? { externalUserId: id, displayName: x?.displayName ?? null, status: 'ACTIVE' as const, availableSats: 0n, createdAt: now(), holdings: new Map(), entries: [] };
           if (!existing) users.set(id, u);
           return { externalUserId: id, ok: true, created: !existing, displayName: u.displayName, status: u.status, createdAt: u.createdAt };
         });
@@ -198,7 +204,7 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
         if (!/^[A-Za-z0-9._:-]{1,128}$/.test(id)) return err(400, 'BAD_REQUEST', 'externalUserId is invalid');
         const existing = users.get(id);
         if (existing) return { status: 201, body: { ...userView(existing), created: false } };
-        const u: User = { externalUserId: id, displayName: body?.displayName ?? null, status: 'ACTIVE', availableSats: 0n, createdAt: now(), holdings: new Map() };
+        const u: User = { externalUserId: id, displayName: body?.displayName ?? null, status: 'ACTIVE', availableSats: 0n, createdAt: now(), holdings: new Map(), entries: [] };
         users.set(id, u);
         return { status: 201, body: { ...userView(u), created: true } };
       }
@@ -221,11 +227,13 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
           treasury -= sats;
           u.availableSats += sats;
           emit('balance.allocated', { externalUserId: u.externalUserId, amountSats: sats.toString(), transactionId });
+          record(u, 'PARTNER_ALLOCATE', transactionId, [{ account: 'user', externalUserId: u.externalUserId, direction: 'CREDIT', amountSats: sats.toString() }, { account: 'treasury', direction: 'DEBIT', amountSats: sats.toString() }]);
         } else {
           if (u.availableSats < sats) return err(402, 'INSUFFICIENT_BALANCE', 'Insufficient balance');
           u.availableSats -= sats;
           treasury += sats;
           emit('balance.deallocated', { externalUserId: u.externalUserId, amountSats: sats.toString(), transactionId });
+          record(u, 'PARTNER_DEALLOCATE', transactionId, [{ account: 'user', externalUserId: u.externalUserId, direction: 'DEBIT', amountSats: sats.toString() }, { account: 'treasury', direction: 'CREDIT', amountSats: sats.toString() }]);
         }
         return { status: 201, body: { transactionId, idempotentReplay: false, kind: c, externalUserId: u.externalUserId, amountSats: sats.toString() } };
       }
@@ -258,6 +266,10 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
         return { status: 200, body: { positions: rows, page: 1, limit: 50, total: rows.length, hasMore: false } };
       }
       if (method === 'GET' && c === 'orders') return { status: 200, body: { orders: [] } };
+      if (method === 'GET' && c === 'transactions') {
+        const limit = Math.min(Math.max(Number(q.get('limit') ?? 50) || 50, 1), 200);
+        return { status: 200, body: { entries: u.entries.slice(0, limit), nextCursor: null } };
+      }
     }
     if (a === 'markets') {
       if (method === 'POST' && !b) return { status: 201, body: { ...marketView(addMarket(body ?? {})), funded: true } };
@@ -361,6 +373,11 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
       u.holdings.set(key, h);
       m.traders.add(u.externalUserId);
       const transactionId = randomUUID();
+      const moved = String(placed.amountSats ?? placed.proceedsSats);
+      record(u, body.side === 'buy' ? 'BUY_SHARE' : 'SELL_SHARE', transactionId, [
+        { account: 'user', externalUserId: u.externalUserId, direction: body.side === 'buy' ? 'DEBIT' : 'CREDIT', amountSats: moved },
+        { account: 'market', marketId: m.marketId, direction: body.side === 'buy' ? 'CREDIT' : 'DEBIT', amountSats: moved },
+      ]);
       const result = order({ side: body.side, marketId: m.marketId, outcomeId: outcome.outcomeId, ...placed });
       m.trades.unshift({ tradeId: transactionId, side: body.side, outcomeId: outcome.outcomeId, externalUserId: u.externalUserId, amountSats: String(placed.amountSats ?? placed.proceedsSats), shares: String(placed.shares), price: outcome.price, createdAt: now() });
       emit('trade.filled', { externalUserId: u.externalUserId, marketId: m.marketId, side: body.side, kind: 'market', transactionId, orderId: result.orderId });

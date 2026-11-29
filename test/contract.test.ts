@@ -63,6 +63,7 @@ describe('contract checks', () => {
     await c.markets.orderbook(m.marketId, m.outcomes[0]!.outcomeId);
     await c.markets.trades(m.marketId, { limit: 10 });
     await c.users.orders('u-1', m.marketId);
+    await c.users.transactions('u-1', { limit: 10 });
     assert.deepEqual(mismatches, []);
   });
 });
