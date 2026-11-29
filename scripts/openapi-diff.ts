@@ -4,7 +4,7 @@
  *
  *   node scripts/openapi-diff.ts [--base <git ref>] [--allow-breaking]
  *     --base             default: origin/master (falls back to master)
- *     --allow-breaking   report, but exit 0 (an intended, announced break)
+ *     --allow-breaking   report, but exit 0 (an intended, announced break; or OPENAPI_ALLOW_BREAKING=1)
  *
  * Breaking (for a partner that already integrates):
  *   - an operation or a 2xx status removed
@@ -199,7 +199,7 @@ if (isMain) {
   const sdk = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const args = process.argv.slice(2);
   const baseArg = args.includes('--base') ? args[args.indexOf('--base') + 1] : undefined;
-  const allow = args.includes('--allow-breaking');
+  const allow = args.includes('--allow-breaking') || process.env.OPENAPI_ALLOW_BREAKING === '1';
   const file = 'openapi/partner-api.v1.yaml';
   const show = (ref: string) => execFileSync('git', ['show', `${ref}:${file}`], { cwd: sdk, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   let baseText: string | null = null;

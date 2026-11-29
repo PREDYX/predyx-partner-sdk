@@ -12,7 +12,9 @@ import { PARTNER_RESPONSE_SCHEMAS } from '../openapi/partner-response-schemas.ts
 import { findOperation, validatePartnerRequest, validatePartnerResponse, type SchemaProblem } from '../openapi/partner-request-validator.ts';
 import type { ResponseInfo } from './client.ts';
 
-export type { SchemaProblem } from '../openapi/partner-request-validator.ts';
+export type { RequestOperation, RequestSchema, SchemaProblem } from '../openapi/partner-request-validator.ts';
+/** Every operation of the partner API (method, /v1 path template, path, query and body schemas). */
+export { PARTNER_REQUEST_OPERATIONS } from '../openapi/partner-request-schemas.ts';
 
 /** Problems of a request (method, /v1 path with query, parsed body); 'unknown_route' when the API has no such route. */
 export function checkRequest(method: string, pathAndQuery: string, body?: unknown): SchemaProblem[] | 'unknown_route' {
