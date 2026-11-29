@@ -1,18 +1,33 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 
 /**
  * Test mode (design §4.4): an in-memory stand-in for the bridge, for the partner's own tests and
  * local development. Pass `bridge.fetch` to `new PredyxClient({ fetch })`; signatures are not
- * checked, everything else follows the real contract closely enough to build against:
- * treasury balance, sub-users, allocate / take back (with the default per-request limit and
- * Idempotency-Key replay), markets, market buys and sells at a fixed price, the event feed,
- * and the webhook settings. Not simulated: fees, order book, limit orders, resolution payouts.
+ * checked. Answers have the documented shapes (checked against the API document in this repo's
+ * tests), with the real units: one share pays 1 sat if its outcome wins, so buying `n` sats at
+ * price `p` gives `floor(n / p)` shares and selling `s` shares pays `floor(s × p)` sats.
+ *
+ * Simulated: treasury balance, sub-users, allocate / take back (with the default per-request
+ * limit and Idempotency-Key replay), markets (three sample markets unless `sampleMarkets: false`),
+ * fixed prices, market buys and sells, positions with value and P/L, recent trades, the event
+ * feed and the webhook settings. Answered but empty: chart (a flat line), order book, orders.
+ * Not simulated: fees, limit and stop orders, resolution and payouts, price movement.
  */
 export interface TestBridgeOptions {
   treasurySats?: bigint;
-  /** Price of every outcome in test mode. Default 0.5. */
+  /** Price of the first outcome of a binary market (the other one is 1 - price). Default 0.5. */
   price?: number;
   maxAllocateSats?: bigint;
+  /** Start with three sample markets. Default true. */
+  sampleMarkets?: boolean;
+}
+
+interface Holding {
+  shares: number;
+  costSats: number;
+  boughtSats: number;
+  soldSats: number;
+  lastTradeAt: string;
 }
 
 interface User {
@@ -21,31 +36,139 @@ interface User {
   status: 'ACTIVE' | 'FROZEN';
   availableSats: bigint;
   createdAt: string;
-  shares: Map<string, number>;
+  holdings: Map<string, Holding>;
 }
+
+interface Outcome {
+  outcomeId: string;
+  noOutcomeId?: string;
+  title: string;
+  imageUrl: string | null;
+  frozen: boolean;
+  price: number;
+}
+
+interface Market {
+  marketId: string;
+  title: string;
+  description: string | null;
+  imageUrl: string | null;
+  categories: string[];
+  type: 'binary' | 'multiple';
+  pricing: string;
+  status: 'open' | 'resolved';
+  endTime: string | null;
+  createdAt: string;
+  outcomes: Outcome[];
+  winningOutcomeId: string | null;
+  volumeSats: bigint;
+  traders: Set<string>;
+  fees: Record<string, number>;
+  trades: Array<Record<string, unknown>>;
+}
+
+const PARTNER_ID = 'p_7e57000000000000';
 
 export function createTestBridge(o: TestBridgeOptions = {}) {
   let treasury = o.treasurySats ?? 10_000_000n;
-  const price = o.price ?? 0.5;
+  const firstPrice = o.price ?? 0.5;
   const maxAllocate = o.maxAllocateSats ?? 500_000n;
   const users = new Map<string, User>();
-  const markets = new Map<string, Record<string, unknown>>();
+  const markets = new Map<string, Market>();
   const events: Array<{ eventId: string; cursor: string; type: string; occurredAt: string; data: Record<string, unknown> }> = [];
   const replays = new Map<string, { status: number; body: unknown; fingerprint: string }>();
   let webhook: { url: string | null; enabled: boolean } = { url: null, enabled: false };
 
+  const now = () => new Date().toISOString();
   const emit = (type: string, data: Record<string, unknown>) =>
-    events.push({ eventId: `evt_${randomUUID().replace(/-/g, '').slice(0, 24)}`, cursor: String(events.length + 1), type, occurredAt: new Date().toISOString(), data });
+    events.push({ eventId: `evt_${randomBytes(12).toString('hex')}`, cursor: String(events.length + 1), type, occurredAt: now(), data });
   const err = (status: number, code: string, message: string) => ({ status, body: { statusCode: status, code, message } });
   const amount = (v: unknown) => (/^[1-9]\d{0,15}$/.test(String(v)) ? BigInt(String(v)) : null);
   const userView = (u: User) => ({ externalUserId: u.externalUserId, displayName: u.displayName, status: u.status, availableSats: u.availableSats.toString(), lockedSats: '0', createdAt: u.createdAt });
+  const marketView = (m: Market) => ({
+    marketId: m.marketId,
+    title: m.title,
+    description: m.description,
+    imageUrl: m.imageUrl,
+    categories: m.categories,
+    type: m.type,
+    pricing: m.pricing,
+    status: m.status,
+    endTime: m.endTime,
+    createdAt: m.createdAt,
+    outcomes: m.outcomes.map(({ price: _p, ...x }) => x),
+    winningOutcomeId: m.winningOutcomeId,
+    volumeSats: m.volumeSats.toString(),
+    traderCount: m.traders.size,
+    fees: m.fees,
+  });
+
+  const addMarket = (body: Record<string, any>): Market => {
+    const type = body.type === 'multiple' ? 'multiple' : 'binary';
+    const titles: string[] = (body.outcomes ?? []).map((x: { title: string }) => x.title);
+    const n = titles.length || 2;
+    const prices = type === 'binary' ? [firstPrice, Math.round((1 - firstPrice) * 100) / 100] : titles.map(() => Math.round((1 / n) * 100) / 100);
+    const m: Market = {
+      marketId: randomUUID(),
+      title: String(body.title ?? 'Untitled'),
+      description: body.description ?? null,
+      imageUrl: body.imageUrl ?? null,
+      categories: body.categories ?? ['question'],
+      type,
+      pricing: body.pricing ?? 'lmsr',
+      status: 'open',
+      endTime: body.endTime ?? null,
+      createdAt: now(),
+      outcomes: (body.outcomes ?? []).map((x: { title: string; imageUrl?: string }, i: number) => ({
+        outcomeId: randomUUID(),
+        ...(type === 'multiple' ? { noOutcomeId: randomUUID() } : {}),
+        title: x.title,
+        imageUrl: x.imageUrl ?? null,
+        frozen: false,
+        price: prices[i] ?? 0.5,
+      })),
+      winningOutcomeId: null,
+      volumeSats: 0n,
+      traders: new Set(),
+      fees: { buyBps: 35, sellBps: 45, winBps: 20, limitBuyBps: 0, limitSellBps: 0, ...(body.fees ?? {}) },
+      trades: [],
+    };
+    markets.set(m.marketId, m);
+    return m;
+  };
+
+  if (o.sampleMarkets !== false) {
+    const inDays = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString();
+    addMarket({ title: 'Will it rain in Istanbul tomorrow?', description: 'Sample market (test mode).', categories: ['weather'], outcomes: [{ title: 'Yes' }, { title: 'No' }], endTime: inDays(1) });
+    addMarket({ title: 'Will Bitcoin close above $150k this year?', description: 'Sample market (test mode).', categories: ['crypto'], outcomes: [{ title: 'Yes' }, { title: 'No' }], endTime: inDays(30) });
+    addMarket({ title: 'Who wins the cup final?', description: 'Sample market (test mode).', type: 'multiple', categories: ['sports'], outcomes: [{ title: 'Team A' }, { title: 'Team B' }, { title: 'Team C' }, { title: 'Team D' }], endTime: inDays(7) });
+  }
+
+  const order = (over: Record<string, unknown>) => ({
+    orderId: randomUUID(),
+    status: 'filled',
+    type: 'market',
+    side: 'buy',
+    marketId: '',
+    outcomeId: null,
+    shares: null,
+    amountSats: null,
+    price: null,
+    stopPrice: null,
+    filledShares: null,
+    averagePrice: null,
+    proceedsSats: null,
+    rejection: null,
+    createdAt: now(),
+    ...over,
+  });
 
   const route = (method: string, path: string, q: URLSearchParams, body: any): { status: number; body: unknown } => {
     const p = path.split('/').filter(Boolean); // ['v1', ...]
     const [, a, b, c] = p;
     if (method === 'GET' && a === 'balance') {
       const allocated = [...users.values()].reduce((s, u) => s + u.availableSats, 0n);
-      return { status: 200, body: { availableSats: treasury.toString(), lockedSats: '0', allocatedAvailableSats: allocated.toString(), allocatedLockedSats: '0', marketsSats: '0', totalSats: (treasury + allocated).toString(), subUserCount: users.size } };
+      return { status: 200, body: { partnerId: PARTNER_ID, availableSats: treasury.toString(), lockedSats: '0', allocatedAvailableSats: allocated.toString(), allocatedLockedSats: '0', marketsSats: '0', totalSats: (treasury + allocated).toString(), subUserCount: users.size } };
     }
     if (a === 'users') {
       if (method === 'POST' && b === 'batch' && !c) {
@@ -57,7 +180,7 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
         const rows = list.map((x: { displayName?: string }, i: number) => {
           const id = ids[i]!;
           const existing = users.get(id);
-          const u = existing ?? { externalUserId: id, displayName: x?.displayName ?? null, status: 'ACTIVE' as const, availableSats: 0n, createdAt: new Date().toISOString(), shares: new Map() };
+          const u = existing ?? { externalUserId: id, displayName: x?.displayName ?? null, status: 'ACTIVE' as const, availableSats: 0n, createdAt: now(), holdings: new Map() };
           if (!existing) users.set(id, u);
           return { externalUserId: id, ok: true, created: !existing, displayName: u.displayName, status: u.status, createdAt: u.createdAt };
         });
@@ -68,11 +191,15 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
         if (!/^[A-Za-z0-9._:-]{1,128}$/.test(id)) return err(400, 'BAD_REQUEST', 'externalUserId is invalid');
         const existing = users.get(id);
         if (existing) return { status: 201, body: { ...userView(existing), created: false } };
-        const u: User = { externalUserId: id, displayName: body?.displayName ?? null, status: 'ACTIVE', availableSats: 0n, createdAt: new Date().toISOString(), shares: new Map() };
+        const u: User = { externalUserId: id, displayName: body?.displayName ?? null, status: 'ACTIVE', availableSats: 0n, createdAt: now(), holdings: new Map() };
         users.set(id, u);
         return { status: 201, body: { ...userView(u), created: true } };
       }
-      if (method === 'GET' && !b) return { status: 200, body: { users: [...users.values()].map(userView), nextCursor: null } };
+      if (method === 'GET' && !b) {
+        const limit = Math.min(Math.max(Number(q.get('limit') ?? 50) || 50, 1), 200);
+        const all = [...users.values()];
+        return { status: 200, body: { users: all.slice(0, limit).map(userView), total: all.length, limit, nextCursor: null } };
+      }
       const u = b ? users.get(decodeURIComponent(b)) : undefined;
       if (!u) return err(404, 'NOT_FOUND', 'Not Found');
       if (method === 'GET' && !c) return { status: 200, body: userView(u) };
@@ -80,61 +207,112 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
         const sats = amount(body?.amountSats);
         if (sats === null) return err(400, 'BAD_REQUEST', 'amountSats must be a positive whole number of sats');
         if (sats > maxAllocate) return err(403, c === 'allocate' ? 'PARTNER_LIMIT_MAX_ALLOCATE_SATS' : 'PARTNER_LIMIT_MAX_DEALLOCATE_SATS', `At most ${maxAllocate} sats per request`);
+        const transactionId = randomUUID();
         if (c === 'allocate') {
           if (u.status === 'FROZEN') return err(403, 'SUB_USER_FROZEN', 'This user is frozen');
           if (treasury < sats) return err(402, 'INSUFFICIENT_BALANCE', 'Insufficient balance');
           treasury -= sats;
           u.availableSats += sats;
-          emit('balance.allocated', { externalUserId: u.externalUserId, amountSats: sats.toString() });
+          emit('balance.allocated', { externalUserId: u.externalUserId, amountSats: sats.toString(), transactionId });
         } else {
           if (u.availableSats < sats) return err(402, 'INSUFFICIENT_BALANCE', 'Insufficient balance');
           u.availableSats -= sats;
           treasury += sats;
-          emit('balance.deallocated', { externalUserId: u.externalUserId, amountSats: sats.toString() });
+          emit('balance.deallocated', { externalUserId: u.externalUserId, amountSats: sats.toString(), transactionId });
         }
-        return { status: 201, body: { transactionId: randomUUID(), idempotentReplay: false, externalUserId: u.externalUserId, amountSats: sats.toString() } };
+        return { status: 201, body: { transactionId, idempotentReplay: false, kind: c, externalUserId: u.externalUserId, amountSats: sats.toString() } };
       }
       if (method === 'GET' && c === 'positions') {
-        return { status: 200, body: { positions: [...u.shares.entries()].filter(([, n]) => n > 0).map(([k, n]) => { const [marketId, outcomeId] = k.split('|'); return { marketId, outcomeId, shares: n }; }), page: 1, limit: 50, total: u.shares.size, hasMore: false } };
+        const rows = [...u.holdings.entries()]
+          .filter(([, h]) => h.shares > 0)
+          .map(([k, h]) => {
+            const [marketId, outcomeId] = k.split('|') as [string, string];
+            const m = markets.get(marketId);
+            const price = m?.outcomes.find((x) => x.outcomeId === outcomeId)?.price ?? null;
+            const value = price === null ? null : Math.floor(h.shares * price);
+            const cost = Math.round(h.costSats);
+            return {
+              marketId,
+              outcomeId,
+              shares: h.shares,
+              costBasisSats: String(cost),
+              averagePrice: h.shares > 0 ? Math.round((h.costSats / h.shares) * 10_000) / 10_000 : null,
+              boughtSats: String(h.boughtSats),
+              soldSats: String(h.soldSats),
+              marketResolved: m?.status === 'resolved',
+              lastTradeAt: h.lastTradeAt,
+              currentPrice: price,
+              valueSats: value === null ? null : String(value),
+              pnlSats: value === null ? null : String(value - cost),
+              pnlPercent: value === null || cost === 0 ? null : Math.round(((value - cost) / cost) * 10_000) / 100,
+              winner: null,
+            };
+          });
+        return { status: 200, body: { positions: rows, page: 1, limit: 50, total: rows.length, hasMore: false } };
       }
+      if (method === 'GET' && c === 'orders') return { status: 200, body: { orders: [] } };
     }
     if (a === 'markets') {
-      if (method === 'POST' && !b) {
-        const id = randomUUID();
-        const outcomes = (body?.outcomes ?? []).map((x: { title: string }) => ({ outcomeId: randomUUID(), title: x.title, imageUrl: null, frozen: false }));
-        const m = { marketId: id, title: body?.title, description: body?.description ?? null, imageUrl: null, categories: body?.categories ?? ['question'], type: body?.type ?? 'binary', pricing: body?.pricing ?? 'lmsr', status: 'open', endTime: body?.endTime ?? null, createdAt: new Date().toISOString(), outcomes, winningOutcomeId: null, volumeSats: '0', traderCount: 0, fees: { buyBps: 35, sellBps: 45, winBps: 20, limitBuyBps: 0, limitSellBps: 0, ...(body?.fees ?? {}) } };
-        markets.set(id, m);
-        return { status: 201, body: { ...m, funded: true } };
+      if (method === 'POST' && !b) return { status: 201, body: { ...marketView(addMarket(body ?? {})), funded: true } };
+      if (method === 'GET' && !b) {
+        const status = q.get('status') ?? 'all';
+        const list = [...markets.values()].filter((m) => status === 'all' || m.status === status);
+        return { status: 200, body: { markets: list.map(marketView), nextCursor: null } };
       }
-      if (method === 'GET' && !b) return { status: 200, body: { markets: [...markets.values()], nextCursor: null } };
       const m = b ? markets.get(b) : undefined;
       if (!m) return err(404, 'NOT_FOUND', 'Not Found');
-      if (method === 'GET' && !c) return { status: 200, body: m };
-      if (method === 'GET' && c === 'prices') return { status: 200, body: { marketId: m.marketId, outcomes: (m.outcomes as Array<{ outcomeId: string }>).map((x) => ({ outcomeId: x.outcomeId, price })), updatedAt: null } };
+      if (method === 'GET' && !c) return { status: 200, body: marketView(m) };
+      if (method === 'GET' && c === 'prices') return { status: 200, body: { marketId: m.marketId, outcomes: m.outcomes.map((x) => ({ outcomeId: x.outcomeId, price: x.price })), updatedAt: m.createdAt } };
+      if (method === 'GET' && c === 'chart') {
+        const period = q.get('period') ?? '1d';
+        const t = Math.floor(Date.now() / 1000);
+        const points = m.outcomes.flatMap((x) => [t - 3600, t].map((time) => ({ outcomeId: x.outcomeId, time, price: x.price, open: x.price, high: x.price, low: x.price, close: x.price })));
+        return { status: 200, body: { marketId: m.marketId, period, points } };
+      }
+      if (method === 'GET' && c === 'orderbook') return { status: 200, body: { marketId: m.marketId, outcomeId: q.get('outcomeId') ?? '', bids: [], asks: [], sequence: 0 } };
+      if (method === 'GET' && c === 'trades') return { status: 200, body: { trades: m.trades.slice(0, Number(q.get('limit') ?? 50) || 50), nextCursor: null } };
     }
     if (method === 'POST' && a === 'trades') {
       const u = users.get(String(body?.externalUserId));
       const m = markets.get(String(body?.marketId));
       if (!u || !m) return err(404, 'NOT_FOUND', 'Not Found');
       if (u.status === 'FROZEN') return err(403, 'SUB_USER_FROZEN', 'This user is frozen');
-      const key = `${m.marketId}|${body.outcomeId}`;
+      const outcome = m.outcomes.find((x) => x.outcomeId === body?.outcomeId);
+      if (!outcome) return err(404, 'NOT_FOUND', 'Outcome not found');
+      const key = `${m.marketId}|${outcome.outcomeId}`;
+      const h = u.holdings.get(key) ?? { shares: 0, costSats: 0, boughtSats: 0, soldSats: 0, lastTradeAt: now() };
+      let placed: Record<string, unknown>;
       if (body.side === 'buy') {
         const sats = amount(body.amountSats);
         if (sats === null) return err(400, 'BAD_REQUEST', 'amountSats must be a positive whole number of sats');
         if (u.availableSats < sats) return err(402, 'INSUFFICIENT_BALANCE', 'Insufficient balance');
+        // one share pays 1 sat if it wins: n sats at price p buy floor(n / p) shares
+        const shares = Math.floor(Number(sats) / outcome.price);
         u.availableSats -= sats;
-        const shares = Math.floor(Number(sats) / 100 / price);
-        u.shares.set(key, (u.shares.get(key) ?? 0) + shares);
-        emit('trade.filled', { externalUserId: u.externalUserId, marketId: m.marketId, side: 'buy', kind: 'market', amountSats: sats.toString() });
+        h.shares += shares;
+        h.costSats += Number(sats);
+        h.boughtSats += Number(sats);
+        m.volumeSats += sats;
+        placed = { amountSats: sats.toString(), shares, filledShares: shares, averagePrice: outcome.price };
       } else {
         const shares = Number(body.shares);
-        if (!(shares > 0) || (u.shares.get(key) ?? 0) < shares) return err(400, 'BAD_REQUEST', 'Not enough shares');
-        u.shares.set(key, (u.shares.get(key) ?? 0) - shares);
-        const proceeds = BigInt(Math.floor(shares * price * 100));
-        u.availableSats += proceeds;
-        emit('trade.filled', { externalUserId: u.externalUserId, marketId: m.marketId, side: 'sell', kind: 'market', proceedsSats: proceeds.toString() });
+        if (!(shares > 0) || h.shares < shares) return err(400, 'BAD_REQUEST', 'Not enough shares');
+        const proceeds = Math.floor(shares * outcome.price);
+        h.costSats -= h.shares > 0 ? (h.costSats * shares) / h.shares : 0;
+        h.shares -= shares;
+        h.soldSats += proceeds;
+        u.availableSats += BigInt(proceeds);
+        m.volumeSats += BigInt(proceeds);
+        placed = { shares, filledShares: shares, averagePrice: outcome.price, proceedsSats: String(proceeds) };
       }
-      return { status: 202, body: { accepted: true, order: { orderId: randomUUID(), status: 'filled' } } };
+      h.lastTradeAt = now();
+      u.holdings.set(key, h);
+      m.traders.add(u.externalUserId);
+      const transactionId = randomUUID();
+      const result = order({ side: body.side, marketId: m.marketId, outcomeId: outcome.outcomeId, ...placed });
+      m.trades.unshift({ tradeId: transactionId, side: body.side, outcomeId: outcome.outcomeId, externalUserId: u.externalUserId, amountSats: String(placed.amountSats ?? placed.proceedsSats), shares: String(placed.shares), price: outcome.price, createdAt: now() });
+      emit('trade.filled', { externalUserId: u.externalUserId, marketId: m.marketId, side: body.side, kind: 'market', transactionId, orderId: result.orderId });
+      return { status: 201, body: { accepted: true, order: result } };
     }
     if (method === 'GET' && a === 'events' && !b) {
       const after = Number(q.get('after') ?? '0');

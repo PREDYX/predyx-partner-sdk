@@ -54,18 +54,11 @@ describe('contract checks', () => {
     await c.users.positions('u-1');
     await c.users.takeBack('u-1', { amountSats: 100 });
     await c.events.list({ limit: 10 });
-    // Known gaps of the in-memory test bridge (src/test-mode.ts), found by this check on 2026-11-29
-    // and not fixed yet (the real services are checked by the partner e2e with the same hook). Fixing the test bridge
-    // empties this list; a new mismatch fails the test.
-    const KNOWN = [
-      'GET /v1/balance does not match the contract: /partnerId required',
-      'GET /v1/users?limit=10 does not match the contract: /total required, /limit required',
-      'POST /v1/users/u-1/allocate does not match the contract: /kind required',
-      'POST /v1/trades does not match the contract: status 202 is not documented',
-      'GET /v1/users/u-1/positions does not match the contract: /positions/0/costBasisSats required, /positions/0/averagePrice required, /positions/0/boughtSats required, /positions/0/soldSats required, /positions/0/marketResolved required, /positions/0/lastTradeAt required',
-      'POST /v1/users/u-1/take-back does not match the contract: /kind required',
-      'GET /v1/events?limit=10 does not match the contract: /events/0 one_of, /events/1 one_of, /events/2 one_of',
-    ];
-    assert.deepEqual(mismatches.map((m) => m.replace('Predyx answer for ', '')), KNOWN);
+    await c.markets.prices(m.marketId);
+    await c.markets.chart(m.marketId, '1d');
+    await c.markets.orderbook(m.marketId, m.outcomes[0]!.outcomeId);
+    await c.markets.trades(m.marketId, { limit: 10 });
+    await c.users.orders('u-1', m.marketId);
+    assert.deepEqual(mismatches, []);
   });
 });

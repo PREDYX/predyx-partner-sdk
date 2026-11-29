@@ -2079,7 +2079,7 @@ components:
         amountSats: { $ref: '#/components/schemas/Sats' }
     Position:
       type: object
-      required: [marketId, outcomeId, shares, costBasisSats, averagePrice, boughtSats, soldSats, marketResolved, lastTradeAt]
+      required: [marketId, outcomeId, shares, costBasisSats, averagePrice, boughtSats, soldSats, marketResolved, lastTradeAt, currentPrice, valueSats, pnlSats, pnlPercent, winner]
       properties:
         marketId: { type: string }
         outcomeId: { type: [string, 'null'] }
@@ -2092,6 +2092,17 @@ components:
         soldSats: { $ref: '#/components/schemas/NullableSats' }
         marketResolved: { type: boolean }
         lastTradeAt: { type: [string, 'null'], format: date-time }
+        currentPrice:
+          type: [number, 'null']
+          description: The outcome's current price (probability, 0-1), as Predyx shows it.
+        valueSats:
+          allOf: [{ $ref: '#/components/schemas/NullableSats' }]
+          description: What the held shares are worth now, valued the way Predyx values its own users' positions (current price x shares; a winning share pays 1 sat, a losing one 0; without a published price, what the curve would pay).
+        pnlSats:
+          allOf: [{ $ref: '#/components/schemas/NullableSats' }]
+          description: valueSats minus costBasisSats (unrealized; whole sats, may be negative).
+        pnlPercent: { type: [number, 'null'], description: pnlSats as a percentage of costBasisSats. }
+        winner: { type: [boolean, 'null'], description: 'true / false once the market is resolved; null before.' }
     PositionList:
       type: object
       required: [positions, page, limit, total, hasMore]

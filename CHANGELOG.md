@@ -5,6 +5,20 @@ All notable changes to `@predyx/partner-sdk`. Versions follow the policy in
 
 ## 0.1.0 (unreleased)
 
+### Positions carry value and P/L; test mode matches the contract (2026-11-29)
+
+- `GET /v1/users/{id}/positions`: every position now has `currentPrice`, `valueSats` (what the
+  held shares are worth, valued the way Predyx values its own users' positions), `pnlSats`,
+  `pnlPercent` and `winner`. Show these instead of computing shares × price yourself.
+- `createTestBridge()`: real units (one share pays 1 sat if it wins: n sats at price p buy
+  floor(n / p) shares; before, test mode used 100 sats per share), three sample markets
+  (`sampleMarkets: false` to start empty), every answer in the documented shape, positions with
+  value and P/L, recent trades, and an answer (empty or flat) for chart, order book and orders
+  instead of 404.
+- Market images (`imageUrl`) are the partner's own links: Predyx stores them as given, never
+  copies them to its CDN and never generates an image for a partner market. `PATCH` with
+  `imageUrl: ''` removes the image.
+
 ### Strict request validation (2026-11-29) — behaviour change
 
 - Every request is now checked against `openapi/partner-api.v1.yaml`. An unknown body field, a
