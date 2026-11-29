@@ -104,10 +104,18 @@ export function createHandler(o: HandlerOptions): (req: HandlerRequest) => Promi
           const period = pick(q.period, ['15m', '1d', '1w', '1m', '1y', 'all']) ?? '1d';
           return ok(await shared(`chart ${id} ${period}`, () => o.client.markets.chart(id, period)));
         }
-        if (parts.length === 3 && parts[2] === 'quote' && q.outcomeId && q.amountSats && /^[1-9]\d{0,12}$/.test(q.amountSats)) {
+        if (parts.length === 3 && parts[2] === 'quote' && q.outcomeId) {
           const outcomeId = q.outcomeId;
-          const amountSats = q.amountSats;
-          return ok(await shared(`quote ${id} ${outcomeId} ${amountSats}`, () => o.client.markets.quote(id, { outcomeId, amountSats })));
+          const side = q.side === 'sell' ? 'sell' : 'buy';
+          const whole = (v: string | undefined) => (v !== undefined && /^[1-9]\d{0,12}$/.test(v) ? v : undefined);
+          const amountSats = whole(q.amountSats);
+          const shares = side === 'sell' ? whole(q.shares) : undefined;
+          if (!!amountSats === !!shares) return { status: 400, body: { error: 'invalid_request', message: 'quote takes amountSats, or shares for a sell' } };
+          return ok(
+            await shared(`quote ${id} ${outcomeId} ${side} ${amountSats ?? ''} ${shares ?? ''}`, () =>
+              o.client.markets.quote(id, { outcomeId, side, ...(amountSats ? { amountSats } : { shares: Number(shares) }) }),
+            ),
+          );
         }
         if (parts.length === 3 && parts[2] === 'orderbook' && q.outcomeId) {
           const outcomeId = q.outcomeId;

@@ -140,7 +140,10 @@ export interface PlatformFees {
 
 export type TradeRequest =
   | { externalUserId: string; marketId: string; outcomeId: string; side: 'buy'; amountSats: Sats | number; maxSlippageBps?: number }
-  | { externalUserId: string; marketId: string; outcomeId: string; side: 'sell'; shares: number; maxSlippageBps?: number };
+  /** Sell by amount: at least this much after fees, sized into whole shares (as the sell quote). */
+  | { externalUserId: string; marketId: string; outcomeId: string; side: 'sell'; amountSats: Sats | number; shares?: never; maxSlippageBps?: number }
+  /** Sell a number of shares (e.g. a whole position). */
+  | { externalUserId: string; marketId: string; outcomeId: string; side: 'sell'; shares: number; amountSats?: never; maxSlippageBps?: number };
 
 export interface OrderRequest {
   externalUserId: string;
@@ -148,7 +151,9 @@ export interface OrderRequest {
   outcomeId: string;
   side: 'buy' | 'sell';
   type: 'limit' | 'stop';
-  shares: number;
+  /** Size in shares, or amountSats (exactly one): sized into whole shares at the order's price. */
+  shares?: number;
+  amountSats?: Sats | number;
   price?: number;
   stopPrice?: number;
   stopType?: 'limit' | 'market';

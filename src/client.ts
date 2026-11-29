@@ -334,8 +334,19 @@ export class PredyxClient {
     prices: (marketId: string) => this.request<Json>('GET', `/v1/markets/${enc(marketId)}/prices`),
     chart: (marketId: string, period: '15m' | '1d' | '1w' | '1m' | '1y' | 'all' = '1d') => this.request<Json>('GET', `/v1/markets/${enc(marketId)}/chart`, { query: { period } }),
     /** What a market buy of `amountSats` would get now (shares, average price, impact, fees). */
-    quote: (marketId: string, q: { outcomeId: string; side?: 'buy'; amountSats: string | number }) =>
-      this.request<Json>('GET', `/v1/markets/${enc(marketId)}/quote`, { query: { outcomeId: q.outcomeId, side: q.side, amountSats: String(q.amountSats) } }),
+    /**
+     * What a market trade would get now. Buy: amountSats = the whole stake. Sell: amountSats =
+     * what to receive after fees (answers the shares it takes), or shares (what they pay).
+     */
+    quote: (marketId: string, q: { outcomeId: string; side?: 'buy' | 'sell'; amountSats?: string | number; shares?: number }) =>
+      this.request<Json>('GET', `/v1/markets/${enc(marketId)}/quote`, {
+        query: {
+          outcomeId: q.outcomeId,
+          side: q.side,
+          amountSats: q.amountSats === undefined ? undefined : String(q.amountSats),
+          shares: q.shares === undefined ? undefined : String(q.shares),
+        },
+      }),
     orderbook: (marketId: string, outcomeId: string) => this.request<Json>('GET', `/v1/markets/${enc(marketId)}/orderbook`, { query: { outcomeId } }),
     // Resolution (scope `resolve`)
     resolve: (marketId: string, winningOutcomeId: string) => this.request<Json>('POST', `/v1/markets/${enc(marketId)}/resolve`, { body: { winningOutcomeId }, idempotent: true }),

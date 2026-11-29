@@ -305,8 +305,20 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
       }
       if (method === 'GET' && c === 'quote') {
         const outcome = m.outcomes.find((x) => x.outcomeId === q.get('outcomeId'));
-        const sats = amount(q.get('amountSats'));
         if (!outcome) return err(404, 'NOT_FOUND', 'Outcome not found');
+        if (q.get('side') === 'sell') {
+          // fixed price, no fees: s shares pay floor(s x p); by amount, the fewest shares that pay it
+          const want = amount(q.get('amountSats'));
+          const given = Number(q.get('shares'));
+          if ((want === null) === !(Number.isSafeInteger(given) && given > 0)) return err(400, 'BAD_REQUEST', 'side=sell takes amountSats or shares');
+          const shares = want !== null ? sharesForAtLeast(want, outcome.price) : given;
+          const gross = Math.floor(shares * outcome.price);
+          return {
+            status: 200,
+            body: { marketId: m.marketId, outcomeId: outcome.outcomeId, side: 'sell', amountSats: String(gross), shares, grossSats: String(gross), feeSats: '0', averagePrice: outcome.price, price: outcome.price, priceImpact: 0, fromBookShares: 0, fromCurveShares: shares },
+          };
+        }
+        const sats = amount(q.get('amountSats'));
         if (sats === null) return err(400, 'BAD_REQUEST', 'amountSats must be a positive whole number of sats');
         // fixed price, no fees in test mode
         const shares = Math.floor(Number(sats) / outcome.price);
@@ -359,7 +371,9 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
         m.volumeSats += sats;
         placed = { amountSats: sats.toString(), shares, filledShares: shares, averagePrice: outcome.price };
       } else {
-        const shares = Number(body.shares);
+        const want = body.amountSats === undefined ? null : amount(body.amountSats);
+        if (body.amountSats !== undefined && want === null) return err(400, 'BAD_REQUEST', 'amountSats must be a positive whole number of sats');
+        const shares = want !== null ? sharesForAtLeast(want, outcome.price) : Number(body.shares);
         if (!(shares > 0) || h.shares < shares) return err(400, 'BAD_REQUEST', 'Not enough shares');
         const proceeds = Math.floor(shares * outcome.price);
         h.costSats -= h.shares > 0 ? (h.costSats * shares) / h.shares : 0;
@@ -430,4 +444,12 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
     },
     events: () => [...events],
   };
+}
+
+/** The fewest whole shares whose sale at price p pays at least `sats` (test mode: no fees). */
+function sharesForAtLeast(sats: bigint, p: number): number {
+  let s = Math.max(1, Math.ceil(Number(sats) / p));
+  while (s > 1 && Math.floor((s - 1) * p) >= Number(sats)) s--;
+  while (Math.floor(s * p) < Number(sats)) s++;
+  return s;
 }

@@ -1219,7 +1219,8 @@ export const PARTNER_REQUEST_OPERATIONS: readonly RequestOperation[] = [
         "schema": {
           "type": "string",
           "enum": [
-            "buy"
+            "buy",
+            "sell"
           ]
         },
         "required": false
@@ -1229,7 +1230,14 @@ export const PARTNER_REQUEST_OPERATIONS: readonly RequestOperation[] = [
           "type": "string",
           "pattern": "^[1-9]\\d{0,12}$"
         },
-        "required": true
+        "required": false
+      },
+      "shares": {
+        "schema": {
+          "type": "string",
+          "pattern": "^[1-9]\\d{0,12}$"
+        },
+        "required": false
       }
     },
     "body": null,
@@ -1348,8 +1356,7 @@ export const PARTNER_REQUEST_OPERATIONS: readonly RequestOperation[] = [
         "marketId",
         "outcomeId",
         "side",
-        "type",
-        "shares"
+        "type"
       ],
       "properties": {
         "externalUserId": {
@@ -1378,6 +1385,14 @@ export const PARTNER_REQUEST_OPERATIONS: readonly RequestOperation[] = [
         "shares": {
           "type": "number",
           "exclusiveMinimum": 0
+        },
+        "amountSats": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "pattern": "^[1-9]\\d{0,12}$",
+          "minimum": 1
         },
         "price": {
           "type": "number",
