@@ -763,6 +763,12 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                     "type": "string"
                   }
                 }
+              },
+              "orderId": {
+                "type": "string"
+              },
+              "marketId": {
+                "type": "string"
               }
             }
           }
@@ -870,6 +876,12 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                     "type": "string"
                   }
                 }
+              },
+              "orderId": {
+                "type": "string"
+              },
+              "marketId": {
+                "type": "string"
               }
             }
           }

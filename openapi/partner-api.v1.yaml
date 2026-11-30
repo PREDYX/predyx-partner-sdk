@@ -2388,6 +2388,12 @@ components:
             unit: { type: string }
             amount: { type: string }
             satsPerUnit: { type: string }
+        orderId:
+          type: string
+          description: The limit or stop order the movement belongs to (order locks, releases and fills).
+        marketId:
+          type: string
+          description: The market the movement belongs to, when known. An order release, which moves no money to a market, takes it from its order.
     Statement:
       type: object
       required: [entries, nextCursor]
