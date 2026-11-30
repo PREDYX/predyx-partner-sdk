@@ -43,6 +43,11 @@ await predyx.trades.create({ externalUserId: 'user-42', marketId: m.marketId, ou
 - Every request is signed (Ed25519, fresh timestamp and nonce per attempt).
 - Money and create calls carry an `Idempotency-Key`. The client makes one if you do not pass
   `{ idempotencyKey }`; pass your own to retry safely across process restarts.
+- Keep your server's clock in sync with NTP; the SDK corrects small differences itself. The
+  bridge accepts timestamps within ±60 s; past that it answers `stale_timestamp` with its own
+  clock, and the client learns the offset, sends the request once more (fresh nonce, same
+  `Idempotency-Key`) and applies the offset from then on (`predyx.clockOffsetMs`). Offsets over
+  an hour are not corrected: fix the server clock.
 - Network errors, 429 and 502–504 are retried (default 2 times) only when that is safe: reads,
   and writes with an Idempotency-Key.
 - Errors are `PredyxApiError` (`status`, `code`, `isLimit`, `isRetryable`). Codes such as
