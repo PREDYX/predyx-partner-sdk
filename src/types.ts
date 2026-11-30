@@ -92,6 +92,8 @@ export interface CreateMarketRequest {
   liquiditySats?: Sats | number;
   initialProbabilities?: number[];
   fees?: Partial<PartnerFees>;
+  /** Fixed fee in sats on every trade and winning payout line (0..1000, default 1). Creation only. */
+  fixedTradeFeeSats?: number;
 }
 
 export interface UpdateMarketRequest {
@@ -129,6 +131,8 @@ export interface Market {
   volumeSats: Sats;
   traderCount: number;
   fees: PartnerFees;
+  /** Fixed fee in sats on every trade and winning payout line (set at creation). */
+  fixedTradeFeeSats?: number;
 }
 
 export interface FeeDefaults {

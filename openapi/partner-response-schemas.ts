@@ -4098,6 +4098,11 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                     "minimum": 0
                   }
                 }
+              },
+              "fixedTradeFeeSats": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
               }
             }
           }
@@ -4274,6 +4279,11 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                   "minimum": 0
                 }
               }
+            },
+            "fixedTradeFeeSats": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
             }
           }
         },
@@ -4452,6 +4462,11 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
               "minimum": 0
             }
           }
+        },
+        "fixedTradeFeeSats": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
         }
       }
     }
@@ -4617,6 +4632,11 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
               "minimum": 0
             }
           }
+        },
+        "fixedTradeFeeSats": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
         }
       }
     }

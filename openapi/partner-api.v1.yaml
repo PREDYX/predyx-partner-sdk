@@ -2572,6 +2572,7 @@ components:
         volumeSats: { $ref: '#/components/schemas/Sats' }
         traderCount: { type: integer }
         fees: { $ref: '#/components/schemas/PartnerFees' }
+        fixedTradeFeeSats: { type: integer, minimum: 0, maximum: 1000, description: Fixed fee in sats on every trade and winning payout line (set at creation). }
     CreatedMarket:
       allOf:
         - $ref: '#/components/schemas/PartnerMarket'
@@ -2619,7 +2620,7 @@ components:
           type: array
           minItems: 2
           maxItems: 50
-          description: 'binary: exactly 2; multiple: 2-50.'
+          description: 'binary: exactly 2; multiple: 2-50. A multiple market with pricing clob must include an outcome titled exactly "Other / None of the above" (the catch-all that wins when none of the others does); without it the answer is 400. Not needed for lmsr.'
           items: { $ref: '#/components/schemas/OutcomeInput' }
         endTime: { type: string, format: date-time, description: In the future. }
         liquiditySats:
@@ -2632,6 +2633,12 @@ components:
           description: One per outcome, same order, each 0 < p < 1, summing to 1 (+/-1e-6). Defaults to equal odds.
           items: { $ref: '#/components/schemas/Probability' }
         fees: { $ref: '#/components/schemas/FeesInput' }
+        fixedTradeFeeSats:
+          type: integer
+          minimum: 0
+          maximum: 1000
+          default: 1
+          description: Fixed fee in sats on every trade and every winning payout line of this market, on top of the percentage fees. Set at creation only. A buy smaller than it is refused.
     UpdateMarketRequest:
       type: object
       additionalProperties: false

@@ -5,6 +5,14 @@ All notable changes to `@predyx/partner-sdk`. Versions follow the policy in
 
 ## 0.1.0 (unreleased)
 
+### Markets: fixed trade fee per market (2026-12-01)
+
+- `POST /v1/markets` accepts `fixedTradeFeeSats` (0..1000, default 1): the fixed fee in sats on every
+  trade and winning payout line of the market, set at creation only. Markets return it as
+  `fixedTradeFeeSats`.
+- Documented: a `multiple` market with `pricing: clob` needs an outcome titled "Other / None of the
+  above" (400 without it).
+
 ### UI kit handler: order locks show their amount (2026-11-30)
 
 - `GET <mount>/me/transactions`: an order lock or release (`LIMIT_LOCK`, `LIMIT_UNLOCK`,
