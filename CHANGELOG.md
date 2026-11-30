@@ -13,6 +13,14 @@ All notable changes to `@predyx/partner-sdk`. Versions follow the policy in
   the bridge entry names its order (`orderId`, or `referenceType` + `referenceId`) and not its
   market, the handler finds the market from another row of the same order or from one paged
   read of the user's open orders for the whole page, never one call per row.
+- Needs from the bridge (payment-service-v2, `PartnerAccountsService.listStatement`): today a
+  statement entry has no order and no market, so `lockedSats` is shown but the market is not.
+  Each entry must add `referenceType` and `referenceId` (the `ledger_transactions` columns; locks
+  and releases are `limit_order` / `stop_order` with the order id) and `marketId`
+  (`metadata->>'marketId'`; a release has none in its own metadata, so take it from the lock
+  transaction with the same `reference_id`). With `marketId` the handler makes no extra read;
+  with only the order it resolves open orders, and a release of a filled or cancelled order
+  stays without a market.
 - `GET <mount>/me/orders` without `marketId` (open orders in every market, `page` and `limit`)
   is listed in the handler's route list.
 
