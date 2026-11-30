@@ -166,6 +166,7 @@ export type PartnerEventType =
   | 'balance.allocated'
   | 'balance.deallocated'
   | 'trade.filled'
+  | 'trade.refunded'
   | 'trade.rejected'
   | 'payout.credited'
   | 'partner.deposit.completed'

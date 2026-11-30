@@ -46,7 +46,7 @@ info:
     makes a retry safe. Send the same key with the same request after a timeout or a `5xx` and
     you get the first result (money routes say `idempotentReplay: true`); nothing happens
     twice. The same key with a different request is `409 IDEMPOTENCY_KEY_REUSED` on allocate,
-    take-back, trades, orders, order cancels and market creation; use a new key for every new
+    take-back, deposits, trades, orders, order cancels and market creation; use a new key for every new
     request. A key is per partner and remembered for at least 24 hours (30 days for market
     creation). A request refused for bad input or by the bridge's rate limit does not bind its
     key; after any other answer, including an error, use the key again only for the same
@@ -297,9 +297,8 @@ paths:
         Same body and response as allocate (`kind: "take-back"`). Works for `ACTIVE` and
         `SUSPENDED` partners and for frozen users. Limits: `PARTNER_LIMIT_MAX_DEALLOCATE_SATS`,
         `PARTNER_LIMIT_MAX_DEALLOCATE_DAILY_SATS` (403). Only the user's available balance can
-        be taken back (not what open orders lock): more than that is `402` with the plain body
-        `{"statusCode":402,"error":"INSUFFICIENT_BALANCE","message":"INSUFFICIENT_BALANCE"}`
-        (no `availableSats`; read `GET /v1/users/{externalUserId}` first).
+        be taken back (not what open orders lock): more than that is `402 INSUFFICIENT_BALANCE`
+        with `availableSats` (what the user has free) and `requiredSats`, as on allocate.
       x-predyx-scope: balances
       x-predyx-limit-class: money
       x-predyx-idempotency: required
@@ -322,6 +321,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '402': { $ref: '#/components/responses/InsufficientBalance' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '429': { $ref: '#/components/responses/RateLimited' }
@@ -481,8 +481,8 @@ paths:
         Requires partner status `ACTIVE`. Errors: `400`, `403 PARTNER_NOT_ACTIVE`,
         `403 PARTNER_LIMIT_MAX_DEPOSIT_SATS`, `400 Minimum deposit is N sats` /
         `400 Maximum deposit is N sats`. The invoice expires after 15 minutes. A retry with the
-        same Idempotency-Key returns the first invoice (`idempotentReplay: true`, with the first
-        amount): use a new key for a different amount.
+        same Idempotency-Key and amount returns the first invoice (`idempotentReplay: true`); the
+        same key with a different amount is `409 IDEMPOTENCY_KEY_REUSED`.
       x-predyx-scope: balances
       x-predyx-limit-class: treasury
       x-predyx-idempotency: required
@@ -504,6 +504,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
@@ -3046,6 +3047,7 @@ components:
         - balance.allocated
         - balance.deallocated
         - trade.filled
+        - trade.refunded
         - trade.rejected
         - payout.credited
         - partner.deposit.completed
@@ -3084,6 +3086,7 @@ components:
         - $ref: '#/components/schemas/BalanceAllocatedEvent'
         - $ref: '#/components/schemas/BalanceDeallocatedEvent'
         - $ref: '#/components/schemas/TradeFilledEvent'
+        - $ref: '#/components/schemas/TradeRefundedEvent'
         - $ref: '#/components/schemas/TradeRejectedEvent'
         - $ref: '#/components/schemas/PayoutCreditedEvent'
         - $ref: '#/components/schemas/DepositCompletedEvent'
@@ -3110,6 +3113,7 @@ components:
           balance.allocated: '#/components/schemas/BalanceAllocatedEvent'
           balance.deallocated: '#/components/schemas/BalanceDeallocatedEvent'
           trade.filled: '#/components/schemas/TradeFilledEvent'
+          trade.refunded: '#/components/schemas/TradeRefundedEvent'
           trade.rejected: '#/components/schemas/TradeRejectedEvent'
           payout.credited: '#/components/schemas/PayoutCreditedEvent'
           partner.deposit.completed: '#/components/schemas/DepositCompletedEvent'
@@ -3172,6 +3176,12 @@ components:
         - properties:
             type: { const: trade.filled }
             data: { $ref: '#/components/schemas/TradeFilledEventData' }
+    TradeRefundedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventBase'
+        - properties:
+            type: { const: trade.refunded }
+            data: { $ref: '#/components/schemas/TradeRefundedEventData' }
     TradeRejectedEvent:
       allOf:
         - $ref: '#/components/schemas/EventBase'
@@ -3320,10 +3330,25 @@ components:
         marketId: { type: string }
         side: { $ref: '#/components/schemas/Side' }
         kind: { type: string, enum: [market, limit] }
-        orderId: { type: string, description: Limit fills only. }
-        amountSats: { $ref: '#/components/schemas/Sats', description: Buys only. The stake taken from the balance. }
+        orderId: { type: string, description: 'The order: a limit fill names its limit order; a market buy names its buy request (the same id a later trade.refunded carries).' }
+        amountSats: { $ref: '#/components/schemas/Sats', description: Buys only. The stake taken from the balance (same as stakeSats). }
+        stakeSats: { $ref: '#/components/schemas/Sats', description: 'Buys only. What the user was charged. If part could not fill, trade.refunded with the same orderId gives it back: paid = stakeSats minus the refund.' }
+        shares: { type: string, pattern: '^[0-9]+$', description: 'Whole shares, rounded down as Predyx settles them. Sells always; buys when the ledger row carries them.' }
         feeSats: { $ref: '#/components/schemas/Sats', description: 'Buys only, when known: the fixed platform fee (the market fee is inside the stake).' }
         proceedsSats: { $ref: '#/components/schemas/Sats', description: Sells only. What the user received. }
+        transactionId: { type: string }
+    TradeRefundedEventData:
+      type: object
+      description: |
+        The part of a market buy that an order book could not fill, credited back to the user
+        (`REFUND` with source `market_buy_surplus`). Pair it with the buy's `trade.filled` by `orderId`.
+      required: [externalUserId, marketId, amountSats, transactionId]
+      properties:
+        externalUserId: { type: string }
+        marketId: { type: string }
+        orderId: { type: string, description: The buy request this refund belongs to. }
+        amountSats: { $ref: '#/components/schemas/Sats', description: What came back to the user. }
+        filledShares: { type: string, pattern: '^[0-9]+$', description: 'Whole shares the buy filled, when known.' }
         transactionId: { type: string }
     TradeRejectedEventData:
       type: object

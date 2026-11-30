@@ -400,7 +400,7 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
         ? { amountSats: moved, stakeSats: moved, costSats: String(cost), feeSats: '0', remainderSats: String(Math.max(0, Number(moved) - cost)), refundSats: '0' }
         : { amountSats: moved, proceedsSats: moved, feeSats: '0', grossSats: moved };
       m.trades.unshift({ tradeId: transactionId, side: body.side, outcomeId: outcome.outcomeId, externalUserId: u.externalUserId, shares: String(placed.shares), price: outcome.price, ...sats, createdAt: now() });
-      emit('trade.filled', { externalUserId: u.externalUserId, marketId: m.marketId, side: body.side, kind: 'market', transactionId, orderId: result.orderId });
+      emit('trade.filled', { externalUserId: u.externalUserId, marketId: m.marketId, side: body.side, kind: 'market', transactionId, orderId: result.orderId, shares: String(placed.shares), ...(body.side === 'buy' ? { amountSats: moved, stakeSats: moved } : { proceedsSats: moved }) });
       return { status: 201, body: { accepted: true, order: result } };
     }
     if (method === 'GET' && a === 'events' && !b) {

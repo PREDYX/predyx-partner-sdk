@@ -1157,6 +1157,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "balance.allocated",
                           "balance.deallocated",
                           "trade.filled",
+                          "trade.refunded",
                           "trade.rejected",
                           "payout.credited",
                           "partner.deposit.completed",
@@ -1243,6 +1244,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "balance.allocated",
                           "balance.deallocated",
                           "trade.filled",
+                          "trade.refunded",
                           "trade.rejected",
                           "payout.credited",
                           "partner.deposit.completed",
@@ -1329,6 +1331,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "balance.allocated",
                           "balance.deallocated",
                           "trade.filled",
+                          "trade.refunded",
                           "trade.rejected",
                           "payout.credited",
                           "partner.deposit.completed",
@@ -1402,6 +1405,14 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                             "type": "string",
                             "pattern": "^-?\\d+$"
                           },
+                          "stakeSats": {
+                            "type": "string",
+                            "pattern": "^-?\\d+$"
+                          },
+                          "shares": {
+                            "type": "string",
+                            "pattern": "^[0-9]+$"
+                          },
                           "feeSats": {
                             "type": "string",
                             "pattern": "^-?\\d+$"
@@ -1445,6 +1456,105 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "balance.allocated",
                           "balance.deallocated",
                           "trade.filled",
+                          "trade.refunded",
+                          "trade.rejected",
+                          "payout.credited",
+                          "partner.deposit.completed",
+                          "partner.withdraw.completed",
+                          "partner.withdraw.failed",
+                          "market.resolved",
+                          "market.voided",
+                          "market.candidate_eliminated",
+                          "limit.exceeded",
+                          "partner.status.changed",
+                          "partner.key.added",
+                          "partner.key.revoked",
+                          "partner.key.expiring",
+                          "partner.publishable_key.added",
+                          "partner.publishable_key.revoked",
+                          "user.frozen",
+                          "user.unfrozen",
+                          "partner.limit.changed",
+                          "partner.platform_fee.changed",
+                          "webhook.disabled"
+                        ]
+                      },
+                      "occurredAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "data": {
+                        "type": "object"
+                      }
+                    }
+                  },
+                  {
+                    "properties": {
+                      "type": {
+                        "const": "trade.refunded"
+                      },
+                      "data": {
+                        "type": "object",
+                        "required": [
+                          "externalUserId",
+                          "marketId",
+                          "amountSats",
+                          "transactionId"
+                        ],
+                        "properties": {
+                          "externalUserId": {
+                            "type": "string"
+                          },
+                          "marketId": {
+                            "type": "string"
+                          },
+                          "orderId": {
+                            "type": "string"
+                          },
+                          "amountSats": {
+                            "type": "string",
+                            "pattern": "^-?\\d+$"
+                          },
+                          "filledShares": {
+                            "type": "string",
+                            "pattern": "^[0-9]+$"
+                          },
+                          "transactionId": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "allOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "eventId",
+                      "cursor",
+                      "type",
+                      "occurredAt",
+                      "data"
+                    ],
+                    "properties": {
+                      "eventId": {
+                        "type": "string",
+                        "pattern": "^evt_[0-9a-f]{24}$"
+                      },
+                      "cursor": {
+                        "type": "string",
+                        "pattern": "^\\d{1,19}$"
+                      },
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "balance.allocated",
+                          "balance.deallocated",
+                          "trade.filled",
+                          "trade.refunded",
                           "trade.rejected",
                           "payout.credited",
                           "partner.deposit.completed",
@@ -1540,6 +1650,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "balance.allocated",
                           "balance.deallocated",
                           "trade.filled",
+                          "trade.refunded",
                           "trade.rejected",
                           "payout.credited",
                           "partner.deposit.completed",
@@ -1630,6 +1741,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "balance.allocated",
                           "balance.deallocated",
                           "trade.filled",
+                          "trade.refunded",
                           "trade.rejected",
                           "payout.credited",
                           "partner.deposit.completed",
@@ -1712,6 +1824,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "balance.allocated",
                           "balance.deallocated",
                           "trade.filled",
+                          "trade.refunded",
                           "trade.rejected",
                           "payout.credited",
                           "partner.deposit.completed",
@@ -1812,6 +1925,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "balance.allocated",
                           "balance.deallocated",
                           "trade.filled",
+                          "trade.refunded",
                           "trade.rejected",
                           "payout.credited",
                           "partner.deposit.completed",
@@ -1930,6 +2044,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "balance.allocated",
                           "balance.deallocated",
                           "trade.filled",
+                          "trade.refunded",
                           "trade.rejected",
                           "payout.credited",
                           "partner.deposit.completed",
@@ -2011,6 +2126,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "balance.allocated",
                           "balance.deallocated",
                           "trade.filled",
+                          "trade.refunded",
                           "trade.rejected",
                           "payout.credited",
                           "partner.deposit.completed",
@@ -2088,6 +2204,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "balance.allocated",
                           "balance.deallocated",
                           "trade.filled",
+                          "trade.refunded",
                           "trade.rejected",
                           "payout.credited",
                           "partner.deposit.completed",
@@ -2169,6 +2286,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "balance.allocated",
                           "balance.deallocated",
                           "trade.filled",
+                          "trade.refunded",
                           "trade.rejected",
                           "payout.credited",
                           "partner.deposit.completed",
@@ -2250,6 +2368,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "balance.allocated",
                           "balance.deallocated",
                           "trade.filled",
+                          "trade.refunded",
                           "trade.rejected",
                           "payout.credited",
                           "partner.deposit.completed",
@@ -2353,6 +2472,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "balance.allocated",
                           "balance.deallocated",
                           "trade.filled",
+                          "trade.refunded",
                           "trade.rejected",
                           "payout.credited",
                           "partner.deposit.completed",
@@ -2458,6 +2578,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "balance.allocated",
                           "balance.deallocated",
                           "trade.filled",
+                          "trade.refunded",
                           "trade.rejected",
                           "payout.credited",
                           "partner.deposit.completed",
@@ -2544,6 +2665,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "balance.allocated",
                           "balance.deallocated",
                           "trade.filled",
+                          "trade.refunded",
                           "trade.rejected",
                           "payout.credited",
                           "partner.deposit.completed",
@@ -2626,6 +2748,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "balance.allocated",
                           "balance.deallocated",
                           "trade.filled",
+                          "trade.refunded",
                           "trade.rejected",
                           "payout.credited",
                           "partner.deposit.completed",
@@ -2718,6 +2841,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "balance.allocated",
                           "balance.deallocated",
                           "trade.filled",
+                          "trade.refunded",
                           "trade.rejected",
                           "payout.credited",
                           "partner.deposit.completed",
@@ -2804,6 +2928,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "balance.allocated",
                           "balance.deallocated",
                           "trade.filled",
+                          "trade.refunded",
                           "trade.rejected",
                           "payout.credited",
                           "partner.deposit.completed",
@@ -2890,6 +3015,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "balance.allocated",
                           "balance.deallocated",
                           "trade.filled",
+                          "trade.refunded",
                           "trade.rejected",
                           "payout.credited",
                           "partner.deposit.completed",
@@ -2976,6 +3102,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "balance.allocated",
                           "balance.deallocated",
                           "trade.filled",
+                          "trade.refunded",
                           "trade.rejected",
                           "payout.credited",
                           "partner.deposit.completed",
@@ -3075,6 +3202,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "balance.allocated",
                           "balance.deallocated",
                           "trade.filled",
+                          "trade.refunded",
                           "trade.rejected",
                           "payout.credited",
                           "partner.deposit.completed",
@@ -3174,6 +3302,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "balance.allocated",
                           "balance.deallocated",
                           "trade.filled",
+                          "trade.refunded",
                           "trade.rejected",
                           "payout.credited",
                           "partner.deposit.completed",
