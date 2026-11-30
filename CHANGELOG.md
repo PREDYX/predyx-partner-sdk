@@ -5,6 +5,17 @@ All notable changes to `@predyx/partner-sdk`. Versions follow the policy in
 
 ## 0.1.0 (unreleased)
 
+### UI kit handler: order locks show their amount (2026-11-30)
+
+- `GET <mount>/me/transactions`: an order lock or release (`LIMIT_LOCK`, `LIMIT_UNLOCK`,
+  `STOP_ESCROW_LOCK`, `STOP_ESCROW_UNLOCK`) now carries `lockedSats`, the amount moved between the
+  user's available and locked balance (its `amountSats`, the balance change, stays `0`). When
+  the bridge entry names its order (`orderId`, or `referenceType` + `referenceId`) and not its
+  market, the handler finds the market from another row of the same order or from one paged
+  read of the user's open orders for the whole page, never one call per row.
+- `GET <mount>/me/orders` without `marketId` (open orders in every market, `page` and `limit`)
+  is listed in the handler's route list.
+
 ### Positions carry value and P/L; test mode matches the contract (2026-11-29)
 
 - `GET /v1/users/{id}/positions`: every position now has `currentPrice`, `valueSats` (what the

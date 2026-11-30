@@ -65,7 +65,11 @@ export interface StatementQuery {
 
 export type MarketType = 'binary' | 'multiple';
 export type Pricing = 'lmsr' | 'clob' | 'hybrid';
-export type MarketStatus = 'pending' | 'open' | 'paused' | 'closed' | 'resolved';
+/**
+ * `voided`: every stake refunded, no winner. The bridge is adding this status; until it does, a
+ * voided market comes as `resolved` with `winningOutcomeId: null`.
+ */
+export type MarketStatus = 'pending' | 'open' | 'paused' | 'closed' | 'resolved' | 'voided';
 
 /** The partner's own fees on a market, in basis points (0.35% = 35). */
 export interface PartnerFees {
@@ -120,6 +124,8 @@ export interface Market {
   createdAt: string;
   outcomes: PartnerOutcome[];
   winningOutcomeId: string | null;
+  /** When the market was resolved or voided. Not sent by the bridge yet (optional until it is). */
+  resolvedAt?: string | null;
   volumeSats: Sats;
   traderCount: number;
   fees: PartnerFees;

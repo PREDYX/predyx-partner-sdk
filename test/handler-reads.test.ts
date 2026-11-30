@@ -128,3 +128,68 @@ describe('UI kit handler: shared market reads', () => {
     ]);
   });
 });
+
+describe('UI kit handler: order locks and releases', () => {
+  const M1 = '11111111-1111-4111-8111-111111111111';
+  const M2 = '22222222-2222-4222-8222-222222222222';
+  const userLegs = (sats: string) => [
+    { account: 'user', externalUserId: 'u-1', direction: 'CREDIT', amountSats: sats },
+    { account: 'user', externalUserId: 'u-1', direction: 'DEBIT', amountSats: sats },
+  ];
+  const fake = (entries: unknown[], orders: unknown[]) => {
+    const seen: string[] = [];
+    const f = (async (url: string) => {
+      const u = new URL(url);
+      seen.push(u.pathname + u.search);
+      const body = u.pathname.endsWith('/transactions')
+        ? { entries, nextCursor: null }
+        : u.pathname.endsWith('/orders')
+          ? { orders, page: Number(u.searchParams.get('page') ?? 1), limit: 50, total: orders.length, hasMore: false }
+          : {};
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as typeof fetch;
+    const client = new PredyxClient({ keyId: 'pk_0123456789abcdef01234567', privateKey: generateKeyPair().privateKeyPem, fetch: f, retries: 0 });
+    return { handler: createHandler({ client, getUserId: () => 'u-1' }), seen };
+  };
+
+  it('a lock shows the locked amount, not 0, and a bridge that sends nothing more leaves the market empty without extra reads', async () => {
+    const { handler, seen } = fake([{ transactionId: 't1', type: 'LIMIT_LOCK', postedAt: '2026-11-30T01:25:46.812Z', idempotencyKey: null, legs: userLegs('102'), display: null }], []);
+    const r = (await handler({ method: 'GET', path: '/me/transactions' })).body as { transactions: Array<Record<string, unknown>> };
+    assert.deepEqual([r.transactions[0]!.amountSats, r.transactions[0]!.lockedSats, r.transactions[0]!.marketId], ['0', '102', null]);
+    assert.equal(seen.length, 1, 'no orders read when no row names an order');
+  });
+
+  it('rows that name their order get its market: from the page, else from one paged read of open orders', async () => {
+    const { handler, seen } = fake(
+      [
+        { transactionId: 't3', type: 'LIMIT_UNLOCK', postedAt: '2026-11-30T01:27:00Z', referenceType: 'limit_order', referenceId: 'o-1', legs: userLegs('50') },
+        { transactionId: 't2', type: 'LIMIT_LOCK', postedAt: '2026-11-30T01:26:00Z', orderId: 'o-1', marketId: M1, legs: userLegs('50') },
+        { transactionId: 't1', type: 'LIMIT_LOCK', postedAt: '2026-11-30T01:25:00Z', orderId: 'o-2', legs: userLegs('80') },
+        { transactionId: 't0', type: 'STOP_ESCROW_LOCK', postedAt: '2026-11-30T01:24:00Z', orderId: 'o-3', legs: userLegs('90') },
+      ],
+      [
+        { orderId: 'o-2', marketId: M2 },
+        { orderId: 'o-9', marketId: M1 },
+      ],
+    );
+    const r = (await handler({ method: 'GET', path: '/me/transactions' })).body as { transactions: Array<Record<string, unknown>> };
+    assert.deepEqual(
+      r.transactions.map((t) => [t.orderId, t.marketId, t.lockedSats]),
+      [
+        ['o-1', M1, '50'],
+        ['o-1', M1, '50'],
+        ['o-2', M2, '80'],
+        ['o-3', null, '90'],
+      ],
+    );
+    assert.equal(seen.filter((s) => s.includes('/orders')).length, 1, 'one orders read for the whole page');
+  });
+
+  it('open orders in every market, paged, without marketId', async () => {
+    const { handler, seen } = fake([], [{ orderId: 'o-1', marketId: M1 }]);
+    const r = (await handler({ method: 'GET', path: '/me/orders', query: { page: '2', limit: '50' } })).body as { page: number; orders: unknown[] };
+    assert.equal(r.page, 2);
+    assert.match(seen[0]!, /\/v1\/users\/u-1\/orders\?(?=.*page=2)(?=.*limit=50)/);
+    assert.doesNotMatch(seen[0]!, /marketId/);
+  });
+});
