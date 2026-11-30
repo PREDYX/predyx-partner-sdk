@@ -1345,8 +1345,8 @@ export const PARTNER_REQUEST_OPERATIONS: readonly RequestOperation[] = [
           "minimum": 1
         },
         "shares": {
-          "type": "number",
-          "exclusiveMinimum": 0
+          "type": "integer",
+          "minimum": 1
         },
         "maxSlippageBps": {
           "type": "integer",
@@ -1397,8 +1397,8 @@ export const PARTNER_REQUEST_OPERATIONS: readonly RequestOperation[] = [
           ]
         },
         "shares": {
-          "type": "number",
-          "exclusiveMinimum": 0
+          "type": "integer",
+          "minimum": 1
         },
         "amountSats": {
           "type": [

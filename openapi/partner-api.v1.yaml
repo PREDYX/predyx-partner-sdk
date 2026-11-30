@@ -5,21 +5,30 @@ info:
   summary: Signed server-to-server API for Predyx white-label partners.
   description: |
     The partner bridge (`https://bridge.predyx.com/v1/...`) is the only way a partner's backend
-    talks to Predyx. nginx forwards only the routes listed here; every other path returns
+    talks to Predyx. The bridge serves only the routes listed here; every other path returns
     `404 {"error":"not_found"}`.
 
     Conventions:
-    - Request and response bodies are JSON. Field names are camelCase. Core internal ids and
-      legacy field names never appear.
+    - Request and response bodies are JSON. Field names are camelCase. Predyx's internal ids and
+      legacy field names never appear. Ids of markets, outcomes, orders, trades, transactions,
+      deposits and withdrawals are UUIDs.
     - Paths are case-sensitive. Path id segments match `[A-Za-z0-9._:-]{1,128}`.
     - Amounts in sats are **strings** in responses (BigInt precision). In requests `amountSats`
       and `liquiditySats` are accepted as a string or a number and must be a positive whole number.
     - Shares, prices and probabilities are JSON numbers. Prices are probabilities between 0 and 1.
+    - **Shares are whole numbers**, in requests and answers. A buy gets its shares rounded down
+      (as Predyx settles it); a sell's proceeds are rounded down to whole sats. Both roundings are
+      in Predyx's favour, by less than one share or one sat. A request with a fractional share
+      count is `400`. (`GET /v1/markets/{marketId}/trades` gives `shares` as a string of a
+      whole number.)
+    - An average price (`averagePrice`) is in sats per share. A winning share pays 1 sat, so it
+      is a number between 0 and 1, the same scale as a price.
     - Fees are whole basis points (10000 = 100%).
     - Times are ISO 8601 UTC strings, except chart point `time` (Unix seconds).
     - Enum values are lower case (`buy`, `binary`, `lmsr`, `gtc`, ...), except user/partner
       statuses (`ACTIVE`, `FROZEN`), withdrawal statuses, ledger types and deposit statuses.
-    - Request bodies are limited to 64 KB. The nginx read timeout for a service answer is 30 s.
+    - Request bodies are limited to 64 KB. A request that gets no answer within 30 s fails with
+      `504`; retry it with the same Idempotency-Key.
     - An id that belongs to another partner answers exactly like a missing id: `404`.
 
     Pagination: keyset cursors (`nextCursor` -> `cursor=`; `null` on the last page) for users,
@@ -27,10 +36,21 @@ info:
     `GET /v1/events`; page/limit for positions; `limit` only for withdrawals and webhook deliveries.
 
     Errors: bridge errors (signature, authorization, rate limits) are `BridgeError`
-    (`{"error":"<code>"}`); service errors are `Error` (`{"code":"...","message":"..."}` or the
-    standard NestJS body `{"statusCode":400,"message":"...","error":"Bad Request"}`).
+    (`{"error":"<code>"}`); errors of an operation are `Error` (`{"code":"...","message":"..."}`
+    or the plain form `{"statusCode":400,"message":"...","error":"Bad Request"}`).
 
-    POST operations answer `201` (NestJS default; no controller overrides the status code).
+    Status codes: every POST answers `201` on success (also a placed trade or order, and an
+    idempotent replay); GET, PUT, PATCH and DELETE answer `200`.
+
+    Idempotency-Key: on the routes that require one (`x-predyx-idempotency: required`) the key
+    makes a retry safe. Send the same key with the same request after a timeout or a `5xx` and
+    you get the first result (money routes say `idempotentReplay: true`); nothing happens
+    twice. The same key with a different request is `409 IDEMPOTENCY_KEY_REUSED` on allocate,
+    take-back, trades, orders, order cancels and market creation; use a new key for every new
+    request. A key is per partner and remembered for at least 24 hours (30 days for market
+    creation). A request refused for bad input or by the bridge's rate limit does not bind its
+    key; after any other answer, including an error, use the key again only for the same
+    request.
 servers:
   - url: https://bridge.predyx.com
     description: Production bridge
@@ -46,15 +66,15 @@ tags:
   - name: statements
     description: Ledger statements.
   - name: markets
-    description: Partner markets (event-service).
+    description: Partner markets.
   - name: fees
     description: Partner fee defaults and Predyx platform fees.
   - name: resolution
-    description: Resolving, eliminating, freezing, voiding and collecting markets (resolution-service).
+    description: Resolving, eliminating, freezing, voiding and collecting markets.
   - name: prices
-    description: Prices, charts and order books (price-service).
+    description: Prices, quotes, charts and order books.
   - name: trading
-    description: Trades and orders on behalf of a sub-user (prediction-service).
+    description: Trades and orders on behalf of a sub-user.
   - name: events
     description: Ordered partner event feed and live event stream.
   - name: webhook
@@ -79,6 +99,7 @@ paths:
           description: Balance overview.
           content:
             application/json:
+              example: {"partnerId":"p_0123456789abcdef","availableSats":"1581395","lockedSats":"0","allocatedAvailableSats":"4172892","allocatedLockedSats":"612","marketsSats":"3321470","totalSats":"9076369","subUserCount":811}
               schema: { $ref: '#/components/schemas/PartnerBalance' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -111,6 +132,7 @@ paths:
           description: The sub-user.
           content:
             application/json:
+              example: {"externalUserId":"alice","displayName":null,"status":"ACTIVE","createdAt":"2026-11-30T01:43:16.248Z","created":true}
               schema: { $ref: '#/components/schemas/CreateUserResponse' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -254,6 +276,7 @@ paths:
           description: The ledger move.
           content:
             application/json:
+              example: {"transactionId":"21ba4541-0416-4663-920b-b1a6423f1267","idempotentReplay":false,"kind":"allocate","externalUserId":"alice","amountSats":"50000"}
               schema: { $ref: '#/components/schemas/MoveResponse' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -273,8 +296,10 @@ paths:
       description: |
         Same body and response as allocate (`kind: "take-back"`). Works for `ACTIVE` and
         `SUSPENDED` partners and for frozen users. Limits: `PARTNER_LIMIT_MAX_DEALLOCATE_SATS`,
-        `PARTNER_LIMIT_MAX_DEALLOCATE_DAILY_SATS` (403). Insufficient user balance: code not yet
-        verified against the code.
+        `PARTNER_LIMIT_MAX_DEALLOCATE_DAILY_SATS` (403). Only the user's available balance can
+        be taken back (not what open orders lock): more than that is `402` with the plain body
+        `{"statusCode":402,"error":"INSUFFICIENT_BALANCE","message":"INSUFFICIENT_BALANCE"}`
+        (no `availableSats`; read `GET /v1/users/{externalUserId}` first).
       x-predyx-scope: balances
       x-predyx-limit-class: money
       x-predyx-idempotency: required
@@ -292,6 +317,7 @@ paths:
           description: The ledger move.
           content:
             application/json:
+              example: {"transactionId":"2113f92c-e4b3-41c9-ac77-cfb643a3e5bc","idempotentReplay":false,"kind":"take-back","externalUserId":"alice","amountSats":"1000"}
               schema: { $ref: '#/components/schemas/MoveResponse' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -307,7 +333,7 @@ paths:
     get:
       tags: [users]
       operationId: listUserPositions
-      summary: A sub-user's positions (prediction-service)
+      summary: A sub-user's positions
       x-predyx-scope: balances
       x-predyx-limit-class: read
       x-predyx-idempotency: none
@@ -331,6 +357,7 @@ paths:
           description: A page of positions.
           content:
             application/json:
+              example: {"positions":[{"marketId":"4850b600-a7e9-4ab6-a908-8d34d154aa9d","outcomeId":"998b05f1-1be9-4998-a8cb-7e66af26ec73","shares":3855,"costBasisSats":"1992","averagePrice":0.5167,"boughtSats":"2000","soldSats":"0","marketResolved":false,"lastTradeAt":"2026-11-30T01:29:18.848Z","currentPrice":0.529,"valueSats":"2039","pnlSats":"47","pnlPercent":2.36,"winner":null}],"page":1,"limit":50,"total":1,"hasMore":false}
               schema: { $ref: '#/components/schemas/PositionList' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -345,7 +372,7 @@ paths:
     get:
       tags: [users]
       operationId: listUserOrders
-      summary: A sub-user's orders in one market, or open orders in every market (prediction-service)
+      summary: A sub-user's orders in one market, or open orders in every market
       description: |
         - With `marketId`: all of the user's orders in that market, no pagination. A market of
           another partner is `404`.
@@ -375,6 +402,7 @@ paths:
           description: The orders.
           content:
             application/json:
+              example: {"orders":[{"orderId":"ca697702-5823-4761-bb40-24897c4925f1","status":"partial_filled","type":"limit","side":"buy","marketId":"4850b600-a7e9-4ab6-a908-8d34d154aa9d","outcomeId":"f7bd30f9-3ad7-462b-b265-e33f36501fd3","shares":200,"amountSats":null,"price":0.4,"stopPrice":null,"filledShares":100,"averagePrice":0.4,"proceedsSats":null,"rejection":null,"createdAt":"2026-11-30T01:43:18.021Z"}]}
               schema: { $ref: '#/components/schemas/OrderList' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -419,8 +447,9 @@ paths:
       tags: [statements]
       operationId: listStatements
       summary: Partner ledger statement (newest first)
+      description: Limit class `report` (5 per second, burst 10), like `GET /v1/pnl`.
       x-predyx-scope: balances
-      x-predyx-limit-class: read
+      x-predyx-limit-class: report
       x-predyx-idempotency: none
       security:
         - PredyxSignature: []
@@ -450,8 +479,10 @@ paths:
       summary: Create a Lightning invoice that credits the treasury
       description: |
         Requires partner status `ACTIVE`. Errors: `400`, `403 PARTNER_NOT_ACTIVE`,
-        `403 PARTNER_LIMIT_MAX_DEPOSIT_SATS`. The Idempotency-Key is passed to the deposit saga;
-        the behaviour of a retry with a different amount is not yet verified against the code.
+        `403 PARTNER_LIMIT_MAX_DEPOSIT_SATS`, `400 Minimum deposit is N sats` /
+        `400 Maximum deposit is N sats`. The invoice expires after 15 minutes. A retry with the
+        same Idempotency-Key returns the first invoice (`idempotentReplay: true`, with the first
+        amount): use a new key for a different amount.
       x-predyx-scope: balances
       x-predyx-limit-class: treasury
       x-predyx-idempotency: required
@@ -587,6 +618,7 @@ paths:
           description: A page of events.
           content:
             application/json:
+              example: {"events":[{"eventId":"evt_17afb4c00e22297a742d4db7","cursor":"41","type":"balance.allocated","occurredAt":"2026-11-30T01:43:16.300Z","data":{"externalUserId":"alice","amountSats":"50000","transactionId":"21ba4541-0416-4663-920b-b1a6423f1267"}},{"eventId":"evt_88cf555f1d04bc0deeafb205","cursor":"42","type":"trade.filled","occurredAt":"2026-11-30T01:43:18.100Z","data":{"externalUserId":"alice","marketId":"4850b600-a7e9-4ab6-a908-8d34d154aa9d","side":"buy","kind":"market","amountSats":"2000","feeSats":"1","transactionId":"3f567bb8-f8e4-4e21-ab6a-b0b8bb33770f"}}],"nextCursor":"42","hasMore":false}
               schema: { $ref: '#/components/schemas/EventList' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -705,9 +737,10 @@ paths:
       description: |
         Computed from the ledger. `netEarningsSats = fees.grossSats − fees.predyxTotalSats +
         markets.settledResultSats`; deposits, withdrawals and allocations are capital moves and are
-        not earnings. See the partner docs for each field.
+        not earnings. See the partner docs for each field. Limit class `report` (5 per second,
+        burst 10).
       x-predyx-scope: balances
-      x-predyx-limit-class: read
+      x-predyx-limit-class: report
       x-predyx-idempotency: none
       security:
         - PredyxSignature: []
@@ -780,6 +813,7 @@ paths:
           description: The categories.
           content:
             application/json:
+              example: {"categories":[{"slug":"weather","marketCount":12,"openMarketCount":4},{"slug":"sports","marketCount":3,"openMarketCount":1}]}
               schema:
                 type: object
                 required: [categories]
@@ -852,7 +886,7 @@ paths:
     get:
       tags: [fees]
       operationId: getPlatformFees
-      summary: What Predyx takes from this partner (read-only, payment-service)
+      summary: What Predyx takes from this partner (read-only)
       x-predyx-scope: markets
       x-predyx-limit-class: read
       x-predyx-idempotency: none
@@ -921,6 +955,7 @@ paths:
           description: A page of markets.
           content:
             application/json:
+              example: {"markets":[{"marketId":"4850b600-a7e9-4ab6-a908-8d34d154aa9d","title":"Will it rain in Lisbon tomorrow?","description":"Resolves Yes if any rain is recorded.","imageUrl":null,"categories":["weather"],"type":"binary","pricing":"clob","status":"open","endTime":"2026-12-07T01:43:16.247Z","createdAt":"2026-11-30T01:43:16.321Z","outcomes":[{"outcomeId":"998b05f1-1be9-4998-a8cb-7e66af26ec73","title":"Yes","imageUrl":null,"frozen":false},{"outcomeId":"f7bd30f9-3ad7-462b-b265-e33f36501fd3","title":"No","imageUrl":null,"frozen":false}],"winningOutcomeId":null,"volumeSats":"0","traderCount":0,"fees":{"buyBps":35,"sellBps":45,"winBps":20,"limitBuyBps":0,"limitSellBps":0}}],"nextCursor":"MjAyNi0xMS0zMCAwNDoyOToyNC4wMzUyMDYrMDN8MTcwYWRjMDA"}
               schema: { $ref: '#/components/schemas/MarketList' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -936,8 +971,14 @@ paths:
         Errors: `400` (validation; `liquiditySats is too small for this market`),
         `403 PARTNER_NOT_ACTIVE`, `403 PARTNER_LIMIT_MAX_MARKET_LIQUIDITY_SATS`,
         `403 PARTNER_LIMIT_MAX_OPEN_MARKETS`, `403 PARTNER_LIMIT_MAX_NEW_MARKETS_PER_DAY`.
-        Insufficient balance and other core refusals: not yet verified against the code.
-        Retry behaviour of the Idempotency-Key in the core: not yet verified against the code.
+        `400 UNDERCOLLATERALIZED_LIQUIDITY` (`requiredSats`, `offeredSats`) when the liquidity
+        cannot back the curve, `400` with a fee above its cap, and `400` with `code`
+        `LIQUIDITY_SEED_FAILED` (or a more precise `LIQUIDITY_*` code, with `retryable`) when the
+        liquidity could not be paid in. A treasury with too little balance is not an error: the
+        market is created `pending` with `funded: false` and opens once it is funded.
+
+        Idempotency: the market id comes from the key, so a retry with the same key and body
+        returns the same market; the same key with another body is `409 IDEMPOTENCY_KEY_REUSED`.
       x-predyx-scope: markets
       x-predyx-limit-class: write
       x-predyx-idempotency: required
@@ -955,6 +996,7 @@ paths:
           description: The new market.
           content:
             application/json:
+              example: {"marketId":"4850b600-a7e9-4ab6-a908-8d34d154aa9d","title":"Will it rain in Lisbon tomorrow?","description":"Resolves Yes if any rain is recorded.","imageUrl":null,"categories":["weather"],"type":"binary","pricing":"clob","status":"open","endTime":"2026-12-07T01:43:16.247Z","createdAt":"2026-11-30T01:43:16.321Z","outcomes":[{"outcomeId":"998b05f1-1be9-4998-a8cb-7e66af26ec73","title":"Yes","imageUrl":null,"frozen":false},{"outcomeId":"f7bd30f9-3ad7-462b-b265-e33f36501fd3","title":"No","imageUrl":null,"frozen":false}],"winningOutcomeId":null,"volumeSats":"0","traderCount":0,"fees":{"buyBps":35,"sellBps":45,"winBps":20,"limitBuyBps":0,"limitSellBps":0},"funded":true}
               schema: { $ref: '#/components/schemas/CreatedMarket' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -979,6 +1021,7 @@ paths:
           description: The market.
           content:
             application/json:
+              example: {"marketId":"4850b600-a7e9-4ab6-a908-8d34d154aa9d","title":"Will it rain in Lisbon tomorrow?","description":"Resolves Yes if any rain is recorded.","imageUrl":null,"categories":["weather"],"type":"binary","pricing":"clob","status":"open","endTime":"2026-12-07T01:43:16.247Z","createdAt":"2026-11-30T01:43:16.321Z","outcomes":[{"outcomeId":"998b05f1-1be9-4998-a8cb-7e66af26ec73","title":"Yes","imageUrl":null,"frozen":false},{"outcomeId":"f7bd30f9-3ad7-462b-b265-e33f36501fd3","title":"No","imageUrl":null,"frozen":false}],"winningOutcomeId":null,"volumeSats":"0","traderCount":0,"fees":{"buyBps":35,"sellBps":45,"winBps":20,"limitBuyBps":0,"limitSellBps":0}}
               schema: { $ref: '#/components/schemas/PartnerMarket' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -992,8 +1035,11 @@ paths:
       description: |
         At least one field (else `400 Nothing to update`). `fees` changes only the keys given
         (empty `fees` -> `400 fees has nothing to update`); open limit orders keep the fee they
-        reserved. Other edit rules live in the core creator service (not yet verified against
-        the code). The bridge requires an Idempotency-Key; the service does not use it.
+        reserved. Edit rules: a resolved market cannot be edited (`400 Cannot edit resolved
+        markets`); the title can be changed once, within 15 minutes of creation
+        (`400 Title already edited`, `400 Edit window expired`); `endTime` must be in the
+        future (earlier or later than before); `categories` replaces the list. The key makes a
+        retry safe; a PATCH applies the fields given, so sending it twice is harmless.
       x-predyx-scope: markets
       x-predyx-limit-class: write
       x-predyx-idempotency: required
@@ -1027,9 +1073,12 @@ paths:
       operationId: pauseMarket
       summary: Pause trading
       description: |
-        No body. Daily pause/resume count is limited by `max_trading_state_changes_per_day`
-        (default 20); the error code when exceeded comes from the core (not yet verified
-        against the code). The bridge requires an Idempotency-Key; the service does not use it.
+        No body. Pauses and resumes are counted separately per day, each up to
+        `max_trading_state_changes_per_day` (default 20); one more is
+        `400 Daily stop limit reached (20/day)` (resume: `Daily resume limit reached`). Pausing a
+        paused market changes nothing and uses no slot. A resolved market is
+        `400 Market is already resolved`. The answer says how many pauses and resumes are left
+        today.
       x-predyx-scope: markets
       x-predyx-limit-class: write
       x-predyx-idempotency: required
@@ -1096,6 +1145,7 @@ paths:
           description: A page of trades.
           content:
             application/json:
+              example: {"trades":[{"tradeId":"fc03be4c-96f8-488c-a688-837c1afcb932","side":"buy","outcomeId":"998b05f1-1be9-4998-a8cb-7e66af26ec73","externalUserId":"alice","amountSats":"2000","shares":"3855","price":0.516689,"stakeSats":"2000","refundSats":"0","costSats":"1992","feeSats":"8","remainderSats":"0","createdAt":"2026-11-30T01:29:18.848Z"},{"tradeId":"e5910d77-1ff6-4e46-835e-e0c9d918886e","side":"sell","outcomeId":"998b05f1-1be9-4998-a8cb-7e66af26ec73","externalUserId":"alice","amountSats":"263","shares":"500","price":0.526,"proceedsSats":"263","feeSats":"2","grossSats":"265","createdAt":"2026-11-30T01:29:21.486Z"}],"nextCursor":null}
               schema: { $ref: '#/components/schemas/MarketTradeList' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -1146,7 +1196,7 @@ paths:
       summary: Stop trading on one candidate (multiple markets only)
       description: |
         `400 Only multiple markets have candidates to freeze` on a binary market. No event.
-        The bridge requires an Idempotency-Key; the service does not use it.
+        Freezing a frozen candidate changes nothing.
       x-predyx-scope: resolve
       x-predyx-limit-class: write
       x-predyx-idempotency: required
@@ -1395,6 +1445,7 @@ paths:
           description: The prices.
           content:
             application/json:
+              example: {"marketId":"4850b600-a7e9-4ab6-a908-8d34d154aa9d","outcomes":[{"outcomeId":"998b05f1-1be9-4998-a8cb-7e66af26ec73","price":0.529,"change1h":0.029,"change1d":null,"high1d":0.5334,"low1d":0.5},{"outcomeId":"f7bd30f9-3ad7-462b-b265-e33f36501fd3","price":0.471,"change1h":-0.029,"change1d":null,"high1d":0.5,"low1d":0.4666}],"updatedAt":"2026-11-30T01:29:21.504Z","volumeSats":"2262","traderCount":2}
               schema: { $ref: '#/components/schemas/MarketPrices' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -1427,6 +1478,7 @@ paths:
           description: The prices of the partner's markets among the ids, in the order given.
           content:
             application/json:
+              example: {"prices":[{"marketId":"4850b600-a7e9-4ab6-a908-8d34d154aa9d","outcomes":[{"outcomeId":"998b05f1-1be9-4998-a8cb-7e66af26ec73","price":0.529,"change1h":0.029,"change1d":null,"high1d":0.5334,"low1d":0.5},{"outcomeId":"f7bd30f9-3ad7-462b-b265-e33f36501fd3","price":0.471,"change1h":-0.029,"change1d":null,"high1d":0.5,"low1d":0.4666}],"updatedAt":"2026-11-30T01:29:21.504Z","volumeSats":"2262","traderCount":2}]}
               schema:
                 type: object
                 required: [prices]
@@ -1484,6 +1536,7 @@ paths:
           description: The quote.
           content:
             application/json:
+              example: {"marketId":"4850b600-a7e9-4ab6-a908-8d34d154aa9d","outcomeId":"998b05f1-1be9-4998-a8cb-7e66af26ec73","side":"buy","amountSats":"2000","shares":3855,"costSats":"1992","feeSats":"8","totalSats":"2000","averagePrice":0.516732,"price":0.5,"priceImpact":0.0335,"fromBookShares":0,"fromCurveShares":3855,"maxPayoutSats":"3855"}
               schema: { $ref: '#/components/schemas/Quote' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -1563,7 +1616,7 @@ paths:
       summary: Market trade for a sub-user
       description: |
         A buy takes `amountSats` (at least 100: `400 Minimum stake is 100 sats.`), a sell takes
-        `shares`. The market must belong to the partner
+        `amountSats` (what to receive at least) or whole `shares`. The market must belong to the partner
         (`404 Market not found`); `outcomeId` must be an outcome row of the market
         (`400 Unknown outcome for this market`). A frozen user cannot trade
         (`403 SUB_USER_FROZEN`). A market that is not open (pending, paused, closed, resolved)
@@ -1577,8 +1630,14 @@ paths:
         sats the order locks (price x shares with the slippage reserve, plus fee; a stop-market buy
         is reserved at 0.999). Too little -> `402 INSUFFICIENT_BALANCE` with `availableSats` and
         `requiredSats`; nothing is placed and no invoice is created (sub-users cannot deposit:
-        allocate to them first). A retry with the same Idempotency-Key of a buy that already reached
-        order placement is not checked again.
+        allocate to them first). A retry with the same Idempotency-Key and the same body returns
+        the first placement and places nothing; the same key with a different body (another
+        amount, outcome, side or user) is `409 IDEMPOTENCY_KEY_REUSED`.
+
+        What a trade cost: the user's balance changes by `amountSats` when the buy is placed. A
+        market buy on an order book that cannot fill the whole stake gives the unfilled part back
+        (a `REFUND` ledger entry right after the `BUY_SHARE`); `GET /v1/markets/{marketId}/trades`
+        shows each trade's stake, refund, cost, fee and remainder.
 
         Per sub-user limit on trades, orders and cancels (together): 5 per second, burst 10 by
         default -> `429 SUB_USER_RATE_LIMITED` with `retryAfterMs`. Per market, trades and order
@@ -1609,6 +1668,7 @@ paths:
           description: The placement result.
           content:
             application/json:
+              example: {"accepted":true,"order":{"orderId":"9e03a3b0-846f-4a23-a8b9-a078e7a10dea","status":"queued","type":"market","side":"buy","marketId":"4850b600-a7e9-4ab6-a908-8d34d154aa9d","outcomeId":"998b05f1-1be9-4998-a8cb-7e66af26ec73","shares":null,"amountSats":"2000","price":null,"stopPrice":null,"filledShares":null,"averagePrice":null,"proceedsSats":null,"rejection":null,"createdAt":"2026-11-30T01:43:18.021Z"}}
               schema: { $ref: '#/components/schemas/PlacementResult' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '402': { $ref: '#/components/responses/InsufficientBalance' }
@@ -1626,8 +1686,10 @@ paths:
       description: |
         Same common rules as `POST /v1/trades`, including `402 INSUFFICIENT_BALANCE` for a buy whose
         locked amount exceeds the sub-user's balance and `429 SUB_USER_RATE_LIMITED`.
-        An order is at least 100 shares (`400 Order size must be at least 100 shares`). Limit and
-        stop orders need an order book: a `clob` or `hybrid` market (`400` on an `lmsr` market).
+        An order is at least 100 shares (`400 Order size must be at least 100 shares`); shares are
+        whole. Limit and stop orders need an order book: a `clob` or `hybrid` market (`400` on
+        an `lmsr` market). The same Idempotency-Key with a different body is
+        `409 IDEMPOTENCY_KEY_REUSED`.
       x-predyx-scope: trade
       x-predyx-limit-class: trade
       x-predyx-idempotency: required
@@ -1645,6 +1707,7 @@ paths:
           description: The placement result.
           content:
             application/json:
+              example: {"accepted":true,"order":{"orderId":"ca697702-5823-4761-bb40-24897c4925f1","status":"queued","type":"limit","side":"buy","marketId":"4850b600-a7e9-4ab6-a908-8d34d154aa9d","outcomeId":"f7bd30f9-3ad7-462b-b265-e33f36501fd3","shares":200,"amountSats":null,"price":0.4,"stopPrice":null,"filledShares":null,"averagePrice":null,"proceedsSats":null,"rejection":null,"createdAt":"2026-11-30T01:43:18.021Z"}}
               schema: { $ref: '#/components/schemas/PlacementResult' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '402': { $ref: '#/components/responses/InsufficientBalance' }
@@ -1659,15 +1722,16 @@ paths:
       - name: orderId
         in: path
         required: true
-        description: Must match `^[A-Za-z0-9-]{8,64}$`, else `404`.
+        description: The order's UUID (`orderId` of the placement). Anything not matching `^[A-Za-z0-9-]{8,64}$` is `404`.
         schema: { type: string, pattern: '^[A-Za-z0-9-]{8,64}$' }
     delete:
       tags: [trading]
       operationId: cancelOrder
       summary: Cancel an open order
       description: |
-        A frozen user may still cancel. The query string is part of the signed path. The
-        bridge requires an Idempotency-Key; the service does not use it. Counts towards the
+        A frozen user may still cancel. The query string is part of the signed path. The same
+        Idempotency-Key for another order or user is `409 IDEMPOTENCY_KEY_REUSED`. An order that
+        is already filled, cancelled or expired is `400 Order already closed`. Counts towards the
         per sub-user limit (`429 SUB_USER_RATE_LIMITED`, see `POST /v1/trades`).
       x-predyx-scope: trade
       x-predyx-limit-class: trade
@@ -1718,10 +1782,10 @@ webhooks:
 
         Signature: `Predyx-Signature: t=<unix seconds>,v1=<signature>`. The signed string is
         `"<t>.<raw body>"`, the algorithm is Ed25519, `v1` is standard padded base64 (not
-        base64url). The public key is `signingPublicKey` from `GET /v1/webhook` (its format is
-        not yet verified against the code). Verify the raw body exactly as received (do not
-        parse and re-serialize) and reject stale timestamps (the tolerance is the partner's
-        choice; not yet verified against the code).
+        base64url). The public key is `signingPublicKey` from `GET /v1/webhook`, an Ed25519 public
+        key in PEM (SPKI, `-----BEGIN PUBLIC KEY-----`). Verify the raw body exactly as received
+        (do not parse and re-serialize) and reject stale timestamps: Predyx sets no tolerance; the
+        SDK's `verifyWebhook` accepts 300 s by default (`toleranceSeconds`).
       security: []
       parameters:
         - name: Predyx-Signature
@@ -1770,7 +1834,7 @@ components:
         ```
         PREDYX-V1
         <METHOD, upper case>
-        <path and query exactly as sent, byte for byte nginx's $request_uri; e.g. /v1/users?limit=50>
+        <path and query exactly as sent, byte for byte; e.g. /v1/users?limit=50>
         <unix timestamp, seconds>
         <nonce>
         <SHA-256 of the body, lower-case hex; the hash of the empty string when there is no body>
@@ -1805,10 +1869,11 @@ components:
         status -> scope -> IP allow list -> rate limits.
 
         Rate limit classes (`x-predyx-limit-class`, token buckets per partner; every request
-        also counts against `total`): `read` 100/s burst 200, `trade` 50/s burst 100, `write`
-        2/s burst 10, `money` 100/s burst 200, `treasury` 10/min burst 5, `total` 200/s burst 400.
+        also counts against `total`): `read` 100/s burst 200, `report` 5/s burst 10, `trade`
+        50/s burst 100, `write` 2/s burst 10, `money` 100/s burst 200, `treasury` 10/min burst 5,
+        `total` 200/s burst 400.
         Failed verifications (`stale_timestamp`, `invalid_signature`, `replayed_nonce`) drain a
-        per-IP bucket (1/s, burst 20); when empty the IP is blocked for 60 s. nginx also limits
+        per-IP bucket (1/s, burst 20); when empty the IP is blocked for 60 s. The bridge also limits
         100 requests/s per IP (burst 200) and 100 open requests per key id.
 
         Partner status: `ACTIVE` everything; `READ_ONLY` only GET; `SUSPENDED` GET plus
@@ -1924,8 +1989,9 @@ components:
           schema: { $ref: '#/components/schemas/Error' }
     RateLimited:
       description: |
-        `{"error":"rate_limited"}` (partner rate limit or IP failure block). The body of the
-        429s nginx itself produces (limit_req / limit_conn) is not yet verified against the code.
+        `{"error":"rate_limited"}` (partner rate limit or IP failure block). The per-IP and
+        per-key connection limits (see the security scheme) answer `429` with a short HTML page,
+        not JSON: treat any `429` as "slow down", whatever its body.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/BridgeError' }
@@ -1949,7 +2015,7 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/InsufficientBalanceError' }
     Unavailable:
-      description: '`{"error":"temporarily_unavailable"}`: key store unreachable or bridge-auth failing (fail closed).'
+      description: '`{"error":"temporarily_unavailable"}`: the bridge cannot check the request right now (it refuses rather than lets it through).'
       content:
         application/json:
           schema: { $ref: '#/components/schemas/BridgeError' }
@@ -1960,7 +2026,7 @@ components:
       type: object
       description: |
         Service error. Coded errors: `{"code":"PARTNER_LIMIT_MAX_ALLOCATE_SATS","message":"..."}`.
-        Uncoded errors: the NestJS body `{"statusCode":400,"message":"...","error":"Bad Request"}`.
+        Uncoded errors: the plain body `{"statusCode":400,"message":"...","error":"Bad Request"}`.
       required: [message]
       properties:
         statusCode: { type: integer }
@@ -1975,12 +2041,12 @@ components:
             `MAX_DEALLOCATE_SATS`, `MAX_DEALLOCATE_DAILY_SATS`, `MAX_DEPOSIT_SATS`,
             `MAX_WITHDRAW_SATS`, `MAX_WITHDRAW_DAILY_SATS`).
         message:
-          description: A string, or a list of strings for some NestJS validation errors.
+          description: A string, or a list of strings for some validation errors.
           oneOf:
             - type: string
             - type: array
               items: { type: string }
-        error: { type: string, description: NestJS status text (uncoded errors only). }
+        error: { type: string, description: HTTP status text (uncoded errors only). }
     InvalidRequestError:
       type: object
       additionalProperties: false
@@ -2007,11 +2073,9 @@ components:
       additionalProperties: false
       required: [error]
       description: |
-        Bridge error `{"error":"<code>"}`. bridge-auth answers nginx only with 401 or 403 and
-        carries the real status and code in headers; nginx (`@bridge_denied`) maps them:
-        401 -> `{"error":"<code>"}`, 403 -> `{"error":"<code>"}`, 404 -> `not_found` (code
-        hidden), 429 -> `rate_limited`, 503 -> `temporarily_unavailable`. bridge-auth
-        unreachable or 5xx -> `503 temporarily_unavailable`.
+        Bridge error `{"error":"<code>"}`: 401 -> `{"error":"<code>"}`, 403 ->
+        `{"error":"<code>"}`, 404 -> `not_found` (the reason is not shown), 429 -> `rate_limited`,
+        503 -> `temporarily_unavailable` (also when the bridge cannot check the request).
 
         | Code | HTTP | Partner sees | Meaning |
         |---|---|---|---|
@@ -2121,11 +2185,14 @@ components:
       type: string
       pattern: '^[A-Z_]{2,40}$'
       description: |
-        Ledger transaction type. Seen in the code: `PARTNER_ALLOCATE`, `PARTNER_DEALLOCATE`,
-        `PARTNER_WITHDRAW_HOLD`, `PARTNER_WITHDRAW_RELEASE`, `DEPOSIT`, `WITHDRAW`,
-        `WITHDRAW_FEE`, `ROUTING_FEE`, `BUY_SHARE`, `SELL_SHARE`, `LIMIT_FILL_SETTLE`,
-        `RESOLUTION_PAYOUT`, `REVERSAL`. The full list is not yet verified against the code,
-        so this is not a closed enum.
+        Ledger transaction type. Partner statements can show: `OPENING_BALANCE`, `DEPOSIT`,
+        `WITHDRAW`, `BUY_SHARE`, `SELL_SHARE`, `PAIR_REDEEM`, `NEGRISK_SPLIT`, `NEGRISK_MERGE`,
+        `RESOLUTION_PAYOUT`, `LIMIT_LOCK`, `LIMIT_UNLOCK`, `LIMIT_FILL_SETTLE`, `LIMIT_FILL_FEE`,
+        `STOP_ESCROW_LOCK`, `STOP_ESCROW_UNLOCK`, `FEE`, `REWARD`, `REFUND`, `TIP`,
+        `LIQUIDITY_SEED`, `ADMIN_ADJUSTMENT`, `REVERSAL`, `PARTNER_ALLOCATE`,
+        `PARTNER_DEALLOCATE`, `PARTNER_ONBOARD`, `PARTNER_WITHDRAW_HOLD`,
+        `PARTNER_WITHDRAW_RELEASE`, `PARTNER_APPLICATION_LOCK`, `PARTNER_APPLICATION_UNLOCK`.
+        New types can be added: treat an unknown one as "other", not as an error.
       examples: [PARTNER_ALLOCATE]
     EmptyRequest:
       type: object
@@ -2244,11 +2311,11 @@ components:
       properties:
         marketId: { type: string }
         outcomeId: { type: [string, 'null'] }
-        shares: { type: number }
+        shares: { type: integer, minimum: 0, description: Whole shares held (rounded down). }
         costBasisSats: { $ref: '#/components/schemas/NullableSats' }
         averagePrice:
           type: [number, 'null']
-          description: "From the core's `avgPriceSats`; its unit (sats or probability): Not yet verified against the code"
+          description: Average buy price in sats per share (0-1, the scale of a price, since a winning share pays 1 sat).
         boughtSats: { $ref: '#/components/schemas/NullableSats' }
         soldSats: { $ref: '#/components/schemas/NullableSats' }
         marketResolved: { type: boolean }
@@ -2333,11 +2400,12 @@ components:
         depositId: { type: string, format: uuid }
         payRequest:
           type: string
-          description: "The Lightning invoice (assumed BOLT11): Not yet verified against the code"
+          description: The Lightning invoice to pay (BOLT11, `lnbc...`).
         expiresAt:
-          description: "Passed through from the deposit saga; type Not yet verified against the code"
-        amountSats:
-          description: "Passed through from the deposit saga; type (string or number) Not yet verified against the code"
+          type: string
+          format: date-time
+          description: When the invoice expires (15 minutes after it was made).
+        amountSats: { $ref: '#/components/schemas/Sats' }
         idempotentReplay: { type: boolean }
     Deposit:
       type: object
@@ -2550,7 +2618,7 @@ components:
       type: object
       additionalProperties: false
       minProperties: 1
-      description: Further edit rules live in the core creator service (Not yet verified against the code).
+      description: Edit rules are listed on `PATCH /v1/markets/{marketId}`.
       properties:
         title: { type: string }
         description: { type: string }
@@ -2572,15 +2640,31 @@ components:
         resumesLeftToday: { type: integer, minimum: 0 }
     MarketTrade:
       type: object
-      required: [tradeId, side, outcomeId, externalUserId, amountSats, shares, price, createdAt]
+      required: [tradeId, side, outcomeId, externalUserId, amountSats, shares, price, feeSats, createdAt]
+      description: |
+        One market trade, with the sats as the ledger moved them.
+        - Buy: `amountSats` is what the user paid: `stakeSats` (taken from the balance) minus
+          `refundSats` (the part of a market buy an order book could not fill, given back).
+          `amountSats = costSats + feeSats + remainderSats`.
+        - Sell: `amountSats` = `proceedsSats`, what the user received; `grossSats` =
+          `proceedsSats + feeSats`.
+        Example: a 2,000-sat LMSR buy at about 0.52 has `stakeSats` 2000, `costSats` 1992,
+        `feeSats` 8 (market fee 7 + fixed fee 1), `remainderSats` 0, `shares` "3855".
       properties:
-        tradeId: { type: string }
+        tradeId: { type: string, format: uuid }
         side: { $ref: '#/components/schemas/Side' }
         outcomeId: { type: [string, 'null'] }
         externalUserId: { type: [string, 'null'], description: '`null` when the trader is not one of the partner''s sub-users.' }
-        amountSats: { $ref: '#/components/schemas/Sats' }
-        shares: { type: [string, 'null'], description: Shares as a decimal string. }
-        price: { type: [number, 'null'] }
+        amountSats: { allOf: [{ $ref: '#/components/schemas/Sats' }], description: 'Buy: what the user paid (stake minus refund). Sell: what the user received.' }
+        shares: { type: [string, 'null'], pattern: '^\d+$', description: 'Whole shares, as a string.' }
+        price: { type: [number, 'null'], description: Average fill price (0-1). }
+        stakeSats: { allOf: [{ $ref: '#/components/schemas/Sats' }], description: Buys only. What the buy took from the balance. }
+        refundSats: { allOf: [{ $ref: '#/components/schemas/Sats' }], description: Buys only. What came back unfilled ("0" for a full fill). }
+        costSats: { allOf: [{ $ref: '#/components/schemas/Sats' }], description: 'Buys only. The shares at their fill price, rounded up to a whole sat.' }
+        feeSats: { allOf: [{ $ref: '#/components/schemas/Sats' }], description: 'The market fee and the fixed platform fee.' }
+        remainderSats: { allOf: [{ $ref: '#/components/schemas/Sats' }], description: 'Buys only. Sats that bought no whole share (shares are rounded down); they stay in the market.' }
+        proceedsSats: { allOf: [{ $ref: '#/components/schemas/Sats' }], description: Sells only. What the user received. }
+        grossSats: { allOf: [{ $ref: '#/components/schemas/Sats' }], description: Sells only. What the shares fetched before fees. }
         createdAt: { type: string, format: date-time }
     MarketTradeList:
       type: object
@@ -2606,7 +2690,7 @@ components:
             type: object
             required: [day, volumeSats]
             properties:
-              day: { type: string, description: "Day label from the core; format Not yet verified against the code" }
+              day: { type: string, pattern: '^\d{4}-\d{2}-\d{2}$', description: 'The UTC day, `YYYY-MM-DD`.' }
               volumeSats: { $ref: '#/components/schemas/Sats' }
         tradeCountSeries:
           type: array
@@ -2614,7 +2698,7 @@ components:
             type: object
             required: [day, tradeCount]
             properties:
-              day: { type: string, description: "Day label from the core; format Not yet verified against the code" }
+              day: { type: string, pattern: '^\d{4}-\d{2}-\d{2}$', description: 'The UTC day, `YYYY-MM-DD`.' }
               tradeCount: { type: integer }
 
     # ---------------------------------------------------------------- resolution
@@ -2668,7 +2752,7 @@ components:
       properties:
         outcomeId:
           type: [string, 'null']
-          description: "Matched by outcome title; correct ids for multiple markets: Not yet verified against the code"
+          description: 'The winning outcome of this scenario; in a multiple market the candidate''s `outcomeId` (its "wins" side). `null` only if the outcome is unknown.'
         partnerReceivesSats: { $ref: '#/components/schemas/NullableSats' }
         partnerResultSats: { $ref: '#/components/schemas/NullableSats', description: Received minus the liquidity put in. }
         paidToUsersSats: { $ref: '#/components/schemas/NullableSats' }
@@ -2682,7 +2766,9 @@ components:
         available: { type: boolean }
         reason: { type: string, description: Only when `available` is false. }
         computedAt:
-          description: "Passed through from the core; type Not yet verified against the code"
+          type: string
+          format: date-time
+          description: When the figures were computed; they are cached for up to 30 s.
         marketBalanceSats: { $ref: '#/components/schemas/NullableSats' }
         liquiditySats: { $ref: '#/components/schemas/NullableSats' }
         boughtSats: { $ref: '#/components/schemas/NullableSats' }
@@ -2702,7 +2788,7 @@ components:
         price: { type: [number, 'null'] }
         noOutcomeId: { type: string, description: Multiple markets only. }
         noPrice: { type: [number, 'null'], description: Multiple markets only. }
-        change1h: { type: [number, 'null'], description: 'Change of price over the last hour in percentage points on the 0-100 scale ((p_now - p_then) x 100), as on Predyx cards; null without history.' }
+        change1h: { type: [number, 'null'], description: 'Change of price over the last hour in probability points (p_now - p_then; 0.031 = 3.1 points up); null without history.' }
         change1d: { type: [number, 'null'], description: Same over the last day. }
         high1d: { type: [number, 'null'], description: "The day's highest price (probability, 0-1, like price)." }
         low1d: { type: [number, 'null'], description: "The day's lowest price (probability, 0-1)." }
@@ -2780,7 +2866,7 @@ components:
       required: [price, shares]
       properties:
         price: { type: number }
-        shares: { type: number }
+        shares: { type: integer, minimum: 1, description: Whole shares resting at this price. }
     OrderBook:
       type: object
       required: [marketId, outcomeId, bids, asks, sequence]
@@ -2811,14 +2897,15 @@ components:
           minimum: 1
           description: 'Buy: what to spend (the whole stake, fees included). Sell: what to receive at least, after fees; the sell is sized into whole shares the way GET /v1/markets/{id}/quote?side=sell answers. A sell takes amountSats or shares.'
         shares:
-          type: number
-          exclusiveMinimum: 0
-          description: Sell only, instead of amountSats (e.g. to sell a whole position). Refused on a buy.
+          type: integer
+          minimum: 1
+          description: Sell only, whole shares, instead of amountSats (e.g. to sell a whole position). Refused on a buy.
         maxSlippageBps:
           type: integer
           minimum: 0
           maximum: 500
-          description: "Worst-price cap. Default 200 per the code comment; the core default is Not yet verified against the code"
+          default: 200
+          description: How far the average fill price may move from the current price, in basis points (200 = 2 %). Default 200.
     OrderRequest:
       type: object
       additionalProperties: false
@@ -2830,7 +2917,7 @@ components:
         outcomeId: { type: string }
         side: { $ref: '#/components/schemas/Side' }
         type: { type: string, enum: [limit, stop] }
-        shares: { type: number, exclusiveMinimum: 0 }
+        shares: { type: integer, minimum: 1, description: Whole shares. }
         amountSats:
           type: [string, integer]
           pattern: '^[1-9]\d{0,12}$'
@@ -2854,24 +2941,31 @@ components:
       type: object
       required: [code, message]
       properties:
-        code: { type: string, description: "Core rejection code; values Not yet verified against the code" }
+        code: { type: string, enum: [MARKET_RESOLVED, OUTCOME_RESOLVED, OUTCOME_CLOSED, ORDER_REJECTED] }
         message: { type: string }
     PartnerOrder:
       type: object
       required: [orderId, status, type, side, marketId, outcomeId, shares, amountSats, price, stopPrice, filledShares, averagePrice, proceedsSats, rejection, createdAt]
+      description: |
+        `status`: `queued` (just placed, answer of POST /v1/trades and /v1/orders), `open` (resting
+        on the book), `partial_filled`, `filled`, `pending` (a stop order waiting for its
+        trigger), `cancelled`, `expired`. `GET /v1/users/{externalUserId}/orders` lists the
+        orders still working: `open`, `partial_filled` and `pending`. Treat an unknown status as
+        "in progress". A refused order is an error (`409` with the `rejection` code), so
+        `rejection` is `null` on an answer.
       properties:
-        orderId: { type: string }
-        status: { type: string, description: "The core status in lower case; possible values Not yet verified against the code" }
+        orderId: { type: string, format: uuid }
+        status: { type: string, description: See above. }
         type: { type: string, enum: [market, limit, stop] }
         side: { $ref: '#/components/schemas/Side' }
         marketId: { type: string }
         outcomeId: { type: [string, 'null'] }
-        shares: { type: [number, 'null'] }
+        shares: { type: [integer, 'null'], description: 'Whole shares (null for a market buy, which is sized in sats).' }
         amountSats: { $ref: '#/components/schemas/NullableSats' }
         price: { type: [number, 'null'] }
         stopPrice: { type: [number, 'null'] }
-        filledShares: { type: [number, 'null'] }
-        averagePrice: { type: [number, 'null'] }
+        filledShares: { type: [integer, 'null'], description: Whole shares filled so far. }
+        averagePrice: { type: [number, 'null'], description: 'Average fill price, sats per share (0-1).' }
         proceedsSats: { $ref: '#/components/schemas/NullableSats' }
         rejection:
           oneOf:
@@ -2893,7 +2987,7 @@ components:
       type: object
       required: [accepted, order]
       properties:
-        accepted: { type: boolean, description: '`true` when the core answered 202.' }
+        accepted: { type: boolean, description: '`true`: the order was accepted and is being filled (status `queued`).' }
         order: { $ref: '#/components/schemas/PartnerOrder' }
     CancelOrderResult:
       type: object
@@ -2917,7 +3011,7 @@ components:
         lastError: { type: [string, 'null'] }
         signingPublicKey:
           type: [string, 'null']
-          description: "Predyx's Ed25519 webhook signing public key; its format (PEM or other) is Not yet verified against the code"
+          description: "Predyx's Ed25519 webhook signing public key, PEM (SPKI). `null` while no key is configured."
     SetWebhookRequest:
       type: object
       additionalProperties: false
@@ -3214,7 +3308,12 @@ components:
         transactionId: { type: string }
     TradeFilledEventData:
       type: object
-      description: '`BUY_SHARE`, `SELL_SHARE`, `LIMIT_FILL_SETTLE`; one event per user with a net movement.'
+      description: |
+        `BUY_SHARE`, `SELL_SHARE`, `LIMIT_FILL_SETTLE`; one event per user with a net movement.
+        A buy's `amountSats` is what the buy took from the balance (the stake). A market buy on an
+        order book that could not fill the whole stake gives the rest back in a separate `REFUND`
+        statement entry; the trade's full breakdown (stake, refund, cost, fee, remainder, shares)
+        is in `GET /v1/markets/{marketId}/trades`.
       required: [externalUserId, marketId, side, kind, transactionId]
       properties:
         externalUserId: { type: string }
@@ -3222,9 +3321,9 @@ components:
         side: { $ref: '#/components/schemas/Side' }
         kind: { type: string, enum: [market, limit] }
         orderId: { type: string, description: Limit fills only. }
-        amountSats: { $ref: '#/components/schemas/Sats', description: Buys only. }
-        feeSats: { $ref: '#/components/schemas/Sats', description: 'Buys only, when known.' }
-        proceedsSats: { $ref: '#/components/schemas/Sats', description: Sells only. }
+        amountSats: { $ref: '#/components/schemas/Sats', description: Buys only. The stake taken from the balance. }
+        feeSats: { $ref: '#/components/schemas/Sats', description: 'Buys only, when known: the fixed platform fee (the market fee is inside the stake).' }
+        proceedsSats: { $ref: '#/components/schemas/Sats', description: Sells only. What the user received. }
         transactionId: { type: string }
     TradeRejectedEventData:
       type: object
@@ -3307,7 +3406,7 @@ components:
         scopes:
           type: array
           items: { type: string, enum: [trade, balances, markets, resolve] }
-        expiresAt: { type: [string, 'null'], description: "Copied from the audit details; format Not yet verified against the code" }
+        expiresAt: { type: [string, 'null'], format: date-time, description: When the key expires; `null` for no expiry. }
         by: { $ref: '#/components/schemas/AuditActor' }
     KeyRevokedEventData:
       type: object
@@ -3343,8 +3442,8 @@ components:
       required: [limit, from, to, by]
       properties:
         limit: { type: string, description: 'Limit key, e.g. `max_allocate_sats`.' }
-        from: { description: "Previous value or null; type Not yet verified against the code" }
-        to: { description: "New value; type Not yet verified against the code" }
+        from: { type: [string, 'null'], pattern: '^\d+$', description: The previous value as a decimal string; `null` when it was not set. }
+        to: { type: string, pattern: '^\d+$', description: The new value as a decimal string. }
         by: { $ref: '#/components/schemas/AuditActor' }
     PlatformFeeChangedEventData:
       type: object
@@ -3352,8 +3451,8 @@ components:
       required: [setting, from, to, by]
       properties:
         setting: { type: string }
-        from: { description: "Previous value or null; type Not yet verified against the code" }
-        to: { description: "New value; type Not yet verified against the code" }
+        from: { type: [string, 'null'], pattern: '^\d+$', description: The previous value as a decimal string; `null` when it was not set. }
+        to: { type: string, pattern: '^\d+$', description: The new value as a decimal string. }
         by: { $ref: '#/components/schemas/AuditActor' }
     WebhookDisabledEventData:
       type: object

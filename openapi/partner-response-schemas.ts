@@ -411,7 +411,8 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                 ]
               },
               "shares": {
-                "type": "number"
+                "type": "integer",
+                "minimum": 0
               },
               "costBasisSats": {
                 "type": [
@@ -538,7 +539,8 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
             ],
             "properties": {
               "orderId": {
-                "type": "string"
+                "type": "string",
+                "format": "uuid"
               },
               "status": {
                 "type": "string"
@@ -569,7 +571,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
               },
               "shares": {
                 "type": [
-                  "number",
+                  "integer",
                   "null"
                 ]
               },
@@ -594,7 +596,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
               },
               "filledShares": {
                 "type": [
-                  "number",
+                  "integer",
                   "null"
                 ]
               },
@@ -621,7 +623,13 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                     ],
                     "properties": {
                       "code": {
-                        "type": "string"
+                        "type": "string",
+                        "enum": [
+                          "MARKET_RESOLVED",
+                          "OUTCOME_RESOLVED",
+                          "OUTCOME_CLOSED",
+                          "ORDER_REJECTED"
+                        ]
                       },
                       "message": {
                         "type": "string"
@@ -893,8 +901,14 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
         "payRequest": {
           "type": "string"
         },
-        "expiresAt": {},
-        "amountSats": {},
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "amountSats": {
+          "type": "string",
+          "pattern": "^-?\\d+$"
+        },
         "idempotentReplay": {
           "type": "boolean"
         }
@@ -2401,7 +2415,8 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                             "type": [
                               "string",
                               "null"
-                            ]
+                            ],
+                            "format": "date-time"
                           },
                           "by": {
                             "type": "string",
@@ -3009,8 +3024,17 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "limit": {
                             "type": "string"
                           },
-                          "from": {},
-                          "to": {},
+                          "from": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "pattern": "^\\d+$"
+                          },
+                          "to": {
+                            "type": "string",
+                            "pattern": "^\\d+$"
+                          },
                           "by": {
                             "type": "string",
                             "enum": [
@@ -3099,8 +3123,17 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "setting": {
                             "type": "string"
                           },
-                          "from": {},
-                          "to": {},
+                          "from": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "pattern": "^\\d+$"
+                          },
+                          "to": {
+                            "type": "string",
+                            "pattern": "^\\d+$"
+                          },
                           "by": {
                             "type": "string",
                             "enum": [
@@ -4533,11 +4566,13 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
               "amountSats",
               "shares",
               "price",
+              "feeSats",
               "createdAt"
             ],
             "properties": {
               "tradeId": {
-                "type": "string"
+                "type": "string",
+                "format": "uuid"
               },
               "side": {
                 "type": "string",
@@ -4559,19 +4594,80 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                 ]
               },
               "amountSats": {
-                "type": "string",
-                "pattern": "^-?\\d+$"
+                "allOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^-?\\d+$"
+                  }
+                ]
               },
               "shares": {
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "pattern": "^\\d+$"
               },
               "price": {
                 "type": [
                   "number",
                   "null"
+                ]
+              },
+              "stakeSats": {
+                "allOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^-?\\d+$"
+                  }
+                ]
+              },
+              "refundSats": {
+                "allOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^-?\\d+$"
+                  }
+                ]
+              },
+              "costSats": {
+                "allOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^-?\\d+$"
+                  }
+                ]
+              },
+              "feeSats": {
+                "allOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^-?\\d+$"
+                  }
+                ]
+              },
+              "remainderSats": {
+                "allOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^-?\\d+$"
+                  }
+                ]
+              },
+              "proceedsSats": {
+                "allOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^-?\\d+$"
+                  }
+                ]
+              },
+              "grossSats": {
+                "allOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^-?\\d+$"
+                  }
                 ]
               },
               "createdAt": {
@@ -4640,7 +4736,8 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
             ],
             "properties": {
               "day": {
-                "type": "string"
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
               },
               "volumeSats": {
                 "type": "string",
@@ -4659,7 +4756,8 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
             ],
             "properties": {
               "day": {
-                "type": "string"
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
               },
               "tradeCount": {
                 "type": "integer"
@@ -4804,7 +4902,10 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
         "reason": {
           "type": "string"
         },
-        "computedAt": {},
+        "computedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
         "marketBalanceSats": {
           "type": [
             "string",
@@ -5367,7 +5468,8 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                 "type": "number"
               },
               "shares": {
-                "type": "number"
+                "type": "integer",
+                "minimum": 1
               }
             }
           }
@@ -5385,7 +5487,8 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                 "type": "number"
               },
               "shares": {
-                "type": "number"
+                "type": "integer",
+                "minimum": 1
               }
             }
           }
@@ -5428,7 +5531,8 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
           ],
           "properties": {
             "orderId": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             },
             "status": {
               "type": "string"
@@ -5459,7 +5563,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
             },
             "shares": {
               "type": [
-                "number",
+                "integer",
                 "null"
               ]
             },
@@ -5484,7 +5588,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
             },
             "filledShares": {
               "type": [
-                "number",
+                "integer",
                 "null"
               ]
             },
@@ -5511,7 +5615,13 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                   ],
                   "properties": {
                     "code": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "MARKET_RESOLVED",
+                        "OUTCOME_RESOLVED",
+                        "OUTCOME_CLOSED",
+                        "ORDER_REJECTED"
+                      ]
                     },
                     "message": {
                       "type": "string"
@@ -5567,7 +5677,8 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
           ],
           "properties": {
             "orderId": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             },
             "status": {
               "type": "string"
@@ -5598,7 +5709,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
             },
             "shares": {
               "type": [
-                "number",
+                "integer",
                 "null"
               ]
             },
@@ -5623,7 +5734,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
             },
             "filledShares": {
               "type": [
-                "number",
+                "integer",
                 "null"
               ]
             },
@@ -5650,7 +5761,13 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                   ],
                   "properties": {
                     "code": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "MARKET_RESOLVED",
+                        "OUTCOME_RESOLVED",
+                        "OUTCOME_CLOSED",
+                        "ORDER_REJECTED"
+                      ]
                     },
                     "message": {
                       "type": "string"
