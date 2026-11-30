@@ -142,4 +142,16 @@ describe('express-style middleware (client.handler / expressHandler)', () => {
     await mw({ method: 'GET', url: '/me', headers: {} }, res, (e) => (passed = e));
     assert.match(String(passed), /socket gone/);
   });
+
+  it('takes the same cacheMs option as createHandler', async () => {
+    const res = () => ({ statusCode: 0, setHeader: () => undefined, end: () => undefined });
+    const reads = async (cacheMs: number | undefined) => {
+      const mw = expressHandler({ client: predyx, getUserId: () => null, ...(cacheMs === undefined ? {} : { cacheMs }) });
+      seen.length = 0;
+      for (let i = 0; i < 3; i++) await mw({ method: 'GET', url: `/markets/${MARKET}/prices`, headers: {} }, res());
+      return seen.length;
+    };
+    assert.equal(await reads(undefined), 1, 'default: shared for 2 s');
+    assert.equal(await reads(0), 3, 'cacheMs: 0 sends every read');
+  });
 });

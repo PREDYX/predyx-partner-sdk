@@ -32,7 +32,8 @@ export interface HandlerOptions {
    * How long market reads (lists, markets, prices, charts, order books, recent trades) are served
    * from memory, in ms. Every visitor shares the partner's read limit at the bridge, so the same
    * read is sent once per window, and identical reads in flight are sent once. Default 2000;
-   * 0 turns it off. Reads of the signed-in user are never cached.
+   * 0 turns it off. Reads of the signed-in user are never cached. A trade, an order or a cancel
+   * drops the cached reads of its market, so the next read after it is fresh.
    */
   cacheMs?: number;
 }
@@ -69,6 +70,20 @@ export function createHandler(o: HandlerOptions): (req: HandlerRequest) => Promi
     value.catch(() => cache.delete(key));
     if (cache.size > 5000) for (const [k, v] of cache) if (now - v.at >= cacheMs) cache.delete(k);
     return value;
+  };
+  /**
+   * After a trade, an order or a cancel: drop the cached reads of that market (the market, its
+   * prices, quotes, chart, order books, recent trades and any multi-market prices read that names
+   * it), now and once more shortly after, because a trade is placed asynchronously and a read in
+   * between can still see the market before it. Without a market id, every cached read goes.
+   */
+  const forget = (marketId: string | undefined) => {
+    const drop = () => {
+      if (!marketId) return cache.clear();
+      for (const k of cache.keys()) if (k.includes(marketId) || k.startsWith('markets ')) cache.delete(k);
+    };
+    drop();
+    if (cacheMs > 0) setTimeout(drop, Math.min(cacheMs, 1500)).unref?.();
   };
   return async (req) => {
     const method = req.method.toUpperCase();
@@ -151,10 +166,22 @@ export function createHandler(o: HandlerOptions): (req: HandlerRequest) => Promi
       if (trading && method === 'POST' && parts.length === 1 && (parts[0] === 'trades' || parts[0] === 'orders')) {
         const id = await user();
         const body = { ...(isObject(req.body) ? req.body : {}), externalUserId: id };
-        return ok(parts[0] === 'trades' ? await o.client.trades.create(body as never, { idempotencyKey: idem }) : await o.client.orders.create(body as never, { idempotencyKey: idem }), 202);
+        const rawMarket = (body as Record<string, unknown>).marketId;
+        const marketId = typeof rawMarket === 'string' && MARKET.test(rawMarket) ? rawMarket : undefined;
+        try {
+          return ok(parts[0] === 'trades' ? await o.client.trades.create(body as never, { idempotencyKey: idem }) : await o.client.orders.create(body as never, { idempotencyKey: idem }), 202);
+        } finally {
+          forget(marketId);
+        }
       }
       if (trading && method === 'DELETE' && parts.length === 2 && parts[0] === 'orders') {
-        return ok(await o.client.orders.cancel(parts[1] ?? '', await user()));
+        // The UI kit sends the order's market as ?marketId=; without it every cached read goes.
+        const marketId = q.marketId && MARKET.test(q.marketId) ? q.marketId : undefined;
+        try {
+          return ok(await o.client.orders.cancel(parts[1] ?? '', await user()));
+        } finally {
+          forget(marketId);
+        }
       }
       return { status: 404, body: { error: 'not_found' } };
     } catch (err) {
@@ -180,32 +207,52 @@ class HandlerError extends Error {
 
 const ok = (body: unknown, status = 200): HandlerResponse => ({ status, body });
 
+/** Sats breakdown fields of a trade passed to the browser as they come (strings of whole sats). */
+const TRADE_SATS = ['stakeSats', 'costSats', 'feeSats', 'remainderSats', 'refundSats', 'proceedsSats', 'grossSats'] as const;
+
 /**
  * A recent trade for the browser, in the same shape as the live stream's `trade` event (the UI
- * kit reads both): `at`, numeric `shares`, and the trader as a stable alias, never the
- * partner's user id ("you" for the signed-in user).
+ * kit reads both): `at`, numeric whole `shares`, and the trader as a stable alias, never the
+ * partner's user id ("you" for the signed-in user). `amountSats` is what the user paid (buy) or
+ * received (sell); the breakdown fields follow when the bridge sends them.
  */
 function publicTrade(t: Record<string, unknown>, me: string | null): Record<string, unknown> {
   const user = typeof t.externalUserId === 'string' ? t.externalUserId : null;
   const trader = user === null ? null : user === me ? 'you' : `trader-${createHash('sha256').update(user).digest('hex').slice(0, 6)}`;
-  const shares = t.shares === null || t.shares === undefined || !Number.isFinite(Number(t.shares)) ? null : Number(t.shares);
-  return { tradeId: t.tradeId, side: t.side, outcomeId: t.outcomeId ?? null, shares, price: t.price ?? null, amountSats: t.amountSats ?? null, trader, at: t.createdAt ?? null };
+  const shares = t.shares === null || t.shares === undefined || !Number.isFinite(Number(t.shares)) ? null : Math.floor(Number(t.shares) + 1e-9);
+  const out: Record<string, unknown> = { tradeId: t.tradeId, side: t.side, outcomeId: t.outcomeId ?? null, shares, price: t.price ?? null, amountSats: t.amountSats ?? null, trader, at: t.createdAt ?? null };
+  for (const k of TRADE_SATS) if (typeof t[k] === 'string' && /^\d+$/.test(t[k] as string)) out[k] = t[k];
+  return out;
 }
 
 /**
  * One statement entry as a row of the signed-in user's history: what it did to the user's
- * balance (credits minus debits of the user's legs, signed), its type, market and time.
+ * balance (credits minus debits of the user's legs, signed), its type, market and time. A buy
+ * also carries `stakeSats` (what it took from the balance) and `feeSats` (the platform fee leg);
+ * `stakeSats`, `costSats` and `feeSats` sent by the bridge on the entry are passed as they are.
  */
 function userTransaction(e: Record<string, unknown>): Record<string, unknown> {
   const legs = Array.isArray(e.legs) ? (e.legs as Array<Record<string, unknown>>) : [];
   let net = 0n;
+  let debited = 0n;
+  let fee = 0n;
   let marketId: string | null = null;
   for (const l of legs) {
     if (l.account === 'market' && typeof l.marketId === 'string') marketId = l.marketId;
-    if (l.account !== 'user' || !/^\d+$/.test(String(l.amountSats ?? ''))) continue;
-    net += (l.direction === 'CREDIT' ? 1n : -1n) * BigInt(String(l.amountSats));
+    if (!/^\d+$/.test(String(l.amountSats ?? ''))) continue;
+    const sats = BigInt(String(l.amountSats));
+    if (l.account === 'treasury' && l.direction === 'CREDIT') fee += sats;
+    if (l.account !== 'user') continue;
+    net += (l.direction === 'CREDIT' ? 1n : -1n) * sats;
+    if (l.direction === 'DEBIT') debited += sats;
   }
-  return { transactionId: e.transactionId ?? null, type: e.type ?? 'UNKNOWN', amountSats: net.toString(), marketId, createdAt: e.postedAt ?? null };
+  const row: Record<string, unknown> = { transactionId: e.transactionId ?? null, type: e.type ?? 'UNKNOWN', amountSats: net.toString(), marketId, createdAt: e.postedAt ?? null };
+  if (e.type === 'BUY_SHARE' || e.type === 'LIMIT_FILL_SETTLE') {
+    row.stakeSats = debited.toString();
+    row.feeSats = fee.toString();
+  }
+  for (const k of ['stakeSats', 'costSats', 'feeSats'] as const) if (typeof e[k] === 'string' && /^\d+$/.test(e[k] as string)) row[k] = e[k];
+  return row;
 }
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const num = (v?: string) => (v === undefined || v === '' || !Number.isFinite(Number(v)) ? undefined : Number(v));
@@ -249,6 +296,8 @@ export interface ExpressHandlerOptions<Req extends NodeLikeRequest = any> {
   stripPrefix?: string;
   /** Largest JSON body read when no body parser ran. Default 16 KiB. */
   maxBodyBytes?: number;
+  /** As in createHandler: how long shared market reads are served from memory, in ms. Default 2000; 0 = off. */
+  cacheMs?: number;
 }
 
 export type Middleware<Req extends NodeLikeRequest = any> = (req: Req, res: NodeLikeResponse, next?: (err?: unknown) => void) => Promise<void>;
@@ -266,6 +315,7 @@ export function expressHandler<Req extends NodeLikeRequest = any>(o: ExpressHand
   const handle = createHandler({
     client: o.client,
     allowTrading: o.allowTrading,
+    ...(o.cacheMs === undefined ? {} : { cacheMs: o.cacheMs }),
     getUserId: async (hr) => (await o.getUserId(hr.raw as Req)) ?? null,
   });
   const maxBody = o.maxBodyBytes ?? 16 * 1024;

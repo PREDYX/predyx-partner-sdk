@@ -374,7 +374,8 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
         const want = body.amountSats === undefined ? null : amount(body.amountSats);
         if (body.amountSats !== undefined && want === null) return err(400, 'BAD_REQUEST', 'amountSats must be a positive whole number of sats');
         const shares = want !== null ? sharesForAtLeast(want, outcome.price) : Number(body.shares);
-        if (!(shares > 0) || h.shares < shares) return err(400, 'BAD_REQUEST', 'Not enough shares');
+        if (!Number.isSafeInteger(shares) || shares < 1) return err(400, 'BAD_REQUEST', 'shares must be a positive whole number');
+        if (h.shares < shares) return err(400, 'BAD_REQUEST', 'Not enough shares');
         const proceeds = Math.floor(shares * outcome.price);
         h.costSats -= h.shares > 0 ? (h.costSats * shares) / h.shares : 0;
         h.shares -= shares;
@@ -393,7 +394,12 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
         { account: 'market', marketId: m.marketId, direction: body.side === 'buy' ? 'CREDIT' : 'DEBIT', amountSats: moved },
       ]);
       const result = order({ side: body.side, marketId: m.marketId, outcomeId: outcome.outcomeId, ...placed });
-      m.trades.unshift({ tradeId: transactionId, side: body.side, outcomeId: outcome.outcomeId, externalUserId: u.externalUserId, amountSats: String(placed.amountSats ?? placed.proceedsSats), shares: String(placed.shares), price: outcome.price, createdAt: now() });
+      // the bridge's trade record: what was paid or received and its breakdown (no fees here)
+      const cost = Math.ceil(Number(placed.shares) * outcome.price - 1e-9);
+      const sats = body.side === 'buy'
+        ? { amountSats: moved, stakeSats: moved, costSats: String(cost), feeSats: '0', remainderSats: String(Math.max(0, Number(moved) - cost)), refundSats: '0' }
+        : { amountSats: moved, proceedsSats: moved, feeSats: '0', grossSats: moved };
+      m.trades.unshift({ tradeId: transactionId, side: body.side, outcomeId: outcome.outcomeId, externalUserId: u.externalUserId, shares: String(placed.shares), price: outcome.price, ...sats, createdAt: now() });
       emit('trade.filled', { externalUserId: u.externalUserId, marketId: m.marketId, side: body.side, kind: 'market', transactionId, orderId: result.orderId });
       return { status: 201, body: { accepted: true, order: result } };
     }
