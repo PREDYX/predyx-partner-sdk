@@ -874,6 +874,11 @@ export const PARTNER_REQUEST_OPERATIONS: readonly RequestOperation[] = [
               "maximum": 500
             }
           }
+        },
+        "fixedTradeFeeSats": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
         }
       }
     },
