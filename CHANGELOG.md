@@ -21,6 +21,15 @@ All notable changes to `@predyx/partner-sdk`. Versions follow the policy in
   transaction with the same `reference_id`). With `marketId` the handler makes no extra read;
   with only the order it resolves open orders, and a release of a filled or cancelled order
   stays without a market.
+- Test bridge (`createTestBridge`): `markets.pause`, `resume`, `resolve` and `void` work (resolve
+  pays winning shares 1 sat minus the win fee and the 1 sat payout fee, void refunds the cost
+  basis, both emit their events; a void comes back as `resolved` without a winner, like the
+  bridge today); trades on a market that is not open fail with `MARKET_NOT_OPEN`; positions carry
+  `winner`; markets carry `resolvedAt`; `GET /v1/users/{id}/orders` without `marketId` answers a
+  page (`page`, `limit`, `total`, `hasMore`).
+- Needs from the bridge for settled markets: `resolvedAt` on the market (the UI kit shows the
+  result's date from it; without it only an end time already past is shown) and, later, status
+  `voided` (the kit already treats `resolved` without a winner as voided).
 - `GET <mount>/me/orders` without `marketId` (open orders in every market, `page` and `limit`)
   is listed in the handler's route list.
 
