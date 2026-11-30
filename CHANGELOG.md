@@ -5,6 +5,34 @@ All notable changes to `@predyx/partner-sdk`. Versions follow the policy in
 
 ## 0.1.0 (unreleased)
 
+### UI kit handler: order locks show their amount (2026-11-30)
+
+- `GET <mount>/me/transactions`: an order lock or release (`LIMIT_LOCK`, `LIMIT_UNLOCK`,
+  `STOP_ESCROW_LOCK`, `STOP_ESCROW_UNLOCK`) now carries `lockedSats`, the amount moved between the
+  user's available and locked balance (its `amountSats`, the balance change, stays `0`). When
+  the bridge entry names its order (`orderId`, or `referenceType` + `referenceId`) and not its
+  market, the handler finds the market from another row of the same order or from one paged
+  read of the user's open orders for the whole page, never one call per row.
+- Needs from the bridge (payment-service-v2, `PartnerAccountsService.listStatement`): today a
+  statement entry has no order and no market, so `lockedSats` is shown but the market is not.
+  Each entry must add `referenceType` and `referenceId` (the `ledger_transactions` columns; locks
+  and releases are `limit_order` / `stop_order` with the order id) and `marketId`
+  (`metadata->>'marketId'`; a release has none in its own metadata, so take it from the lock
+  transaction with the same `reference_id`). With `marketId` the handler makes no extra read;
+  with only the order it resolves open orders, and a release of a filled or cancelled order
+  stays without a market.
+- Test bridge (`createTestBridge`): `markets.pause`, `resume`, `resolve` and `void` work (resolve
+  pays winning shares 1 sat minus the win fee and the 1 sat payout fee, void refunds the cost
+  basis, both emit their events; a void comes back as `resolved` without a winner, like the
+  bridge today); trades on a market that is not open fail with `MARKET_NOT_OPEN`; positions carry
+  `winner`; markets carry `resolvedAt`; `GET /v1/users/{id}/orders` without `marketId` answers a
+  page (`page`, `limit`, `total`, `hasMore`).
+- Needs from the bridge for settled markets: `resolvedAt` on the market (the UI kit shows the
+  result's date from it; without it only an end time already past is shown) and, later, status
+  `voided` (the kit already treats `resolved` without a winner as voided).
+- `GET <mount>/me/orders` without `marketId` (open orders in every market, `page` and `limit`)
+  is listed in the handler's route list.
+
 ### Positions carry value and P/L; test mode matches the contract (2026-11-29)
 
 - `GET /v1/users/{id}/positions`: every position now has `currentPrice`, `valueSats` (what the

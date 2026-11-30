@@ -58,7 +58,8 @@ interface Market {
   categories: string[];
   type: 'binary' | 'multiple';
   pricing: string;
-  status: 'open' | 'resolved';
+  status: 'open' | 'paused' | 'resolved';
+  resolvedAt: string | null;
   endTime: string | null;
   createdAt: string;
   outcomes: Outcome[];
@@ -100,6 +101,7 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
     createdAt: m.createdAt,
     outcomes: m.outcomes.map(({ price: _p, ...x }) => x),
     winningOutcomeId: m.winningOutcomeId,
+    resolvedAt: m.resolvedAt,
     volumeSats: m.volumeSats.toString(),
     traderCount: m.traders.size,
     fees: m.fees,
@@ -130,6 +132,7 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
         price: prices[i] ?? 0.5,
       })),
       winningOutcomeId: null,
+      resolvedAt: null,
       volumeSats: 0n,
       traders: new Set(),
       fees: { buyBps: 35, sellBps: 45, winBps: 20, limitBuyBps: 0, limitSellBps: 0, ...(body.fees ?? {}) },
@@ -260,12 +263,13 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
               valueSats: value === null ? null : String(value),
               pnlSats: value === null ? null : String(value - cost),
               pnlPercent: value === null || cost === 0 ? null : Math.round(((value - cost) / cost) * 10_000) / 100,
-              winner: null,
+              winner: m?.status === 'resolved' && m.winningOutcomeId ? m.winningOutcomeId === outcomeId : null,
             };
           });
         return { status: 200, body: { positions: rows, page: 1, limit: 50, total: rows.length, hasMore: false } };
       }
-      if (method === 'GET' && c === 'orders') return { status: 200, body: { orders: [] } };
+      // no resting orders in test mode; without marketId the bridge answers a page
+      if (method === 'GET' && c === 'orders') return { status: 200, body: q.get('marketId') ? { orders: [] } : { orders: [], page: Number(q.get('page') ?? 1) || 1, limit: Number(q.get('limit') ?? 50) || 50, total: 0, hasMore: false } };
       if (method === 'GET' && c === 'transactions') {
         const limit = Math.min(Math.max(Number(q.get('limit') ?? 50) || 50, 1), 200);
         return { status: 200, body: { entries: u.entries.slice(0, limit), nextCursor: null } };
@@ -328,6 +332,44 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
           body: { marketId: m.marketId, outcomeId: outcome.outcomeId, side: 'buy', amountSats: sats.toString(), shares, costSats: String(cost), feeSats: '0', totalSats: String(cost), averagePrice: shares ? cost / shares : null, price: outcome.price, priceImpact: 0, fromBookShares: 0, fromCurveShares: shares, maxPayoutSats: String(shares) },
         };
       }
+      // Market states (admin scopes on the real bridge): pause, resume, resolve, void. A void
+      // comes back as the bridge sends it today: `resolved` without a winning outcome.
+      if (method === 'POST' && (c === 'pause' || c === 'resume')) {
+        if (m.status === 'resolved') return err(409, 'MARKET_RESOLVED', 'The market is already resolved');
+        m.status = c === 'pause' ? 'paused' : 'open';
+        return { status: 200, body: marketView(m) };
+      }
+      if (method === 'POST' && (c === 'resolve' || c === 'void')) {
+        if (m.status === 'resolved') return err(409, 'MARKET_RESOLVED', 'The market is already resolved');
+        const winner = c === 'resolve' ? m.outcomes.find((x) => x.outcomeId === body?.winningOutcomeId) : undefined;
+        if (c === 'resolve' && !winner) return err(400, 'BAD_REQUEST', 'winningOutcomeId must be one of the market outcomes');
+        m.status = 'resolved';
+        m.winningOutcomeId = winner?.outcomeId ?? null;
+        m.resolvedAt = now();
+        if (winner) for (const x of m.outcomes) x.price = x === winner ? 1 : 0;
+        for (const u of users.values()) {
+          for (const [k, h] of u.holdings) {
+            if (!k.startsWith(`${m.marketId}|`) || h.shares <= 0) continue;
+            const outcomeId = k.slice(m.marketId.length + 1);
+            // resolve: a winning share pays 1 sat minus the win fee and the 1 sat payout fee;
+            // void: the stake (cost basis) back
+            const paid = winner
+              ? outcomeId === winner.outcomeId
+                ? Math.max(0, h.shares - Math.floor((h.shares * (m.fees.winBps ?? 0)) / 10_000) - 1)
+                : 0
+              : Math.max(0, Math.round(h.costSats));
+            if (paid <= 0) continue;
+            u.availableSats += BigInt(paid);
+            record(u, winner ? 'RESOLUTION_PAYOUT' : 'REFUND', randomUUID(), [
+              { account: 'user', externalUserId: u.externalUserId, direction: 'CREDIT', amountSats: String(paid) },
+              { account: 'market', marketId: m.marketId, direction: 'DEBIT', amountSats: String(paid) },
+            ]);
+            emit(winner ? 'payout.credited' : 'trade.refunded', { externalUserId: u.externalUserId, marketId: m.marketId, outcomeId, amountSats: String(paid) });
+          }
+        }
+        emit(winner ? 'market.resolved' : 'market.voided', { marketId: m.marketId, winningOutcomeId: m.winningOutcomeId });
+        return { status: 200, body: marketView(m) };
+      }
       if (method === 'GET' && c === 'orderbook') return { status: 200, body: { marketId: m.marketId, outcomeId: q.get('outcomeId') ?? '', bids: [], asks: [], sequence: 0 } };
       if (method === 'GET' && c === 'trades') return { status: 200, body: { trades: m.trades.slice(0, Number(q.get('limit') ?? 50) || 50), nextCursor: null } };
     }
@@ -352,6 +394,7 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
       const u = users.get(String(body?.externalUserId));
       const m = markets.get(String(body?.marketId));
       if (!u || !m) return err(404, 'NOT_FOUND', 'Not Found');
+      if (m.status !== 'open') return err(409, 'MARKET_NOT_OPEN', 'The market is not open for trading');
       if (u.status === 'FROZEN') return err(403, 'SUB_USER_FROZEN', 'This user is frozen');
       const outcome = m.outcomes.find((x) => x.outcomeId === body?.outcomeId);
       if (!outcome) return err(404, 'NOT_FOUND', 'Outcome not found');

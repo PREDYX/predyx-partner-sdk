@@ -921,7 +921,7 @@ paths:
       parameters:
         - name: status
           in: query
-          description: '`open` = not resolved (includes pending, paused and closed markets); `closed` = ended, not resolved yet.'
+          description: '`open` = not resolved (includes pending, paused and closed markets); `closed` = ended, not resolved yet; `resolved` = finished, voided markets included (their status is `voided`).'
           schema:
             type: string
             enum: [all, open, closed, resolved]
@@ -2532,8 +2532,8 @@ components:
       enum: [lmsr, clob, hybrid]
     MarketStatus:
       type: string
-      enum: [pending, open, paused, closed, resolved]
-      description: resolved if resolved; closed if past end time; open if active; paused if it was open before; else pending.
+      enum: [pending, open, paused, closed, resolved, voided]
+      description: 'voided if finished without a winner (cancelled, every stake refunded); resolved if resolved; closed if past end time; open if active; paused if it was open before; else pending.'
     PartnerOutcome:
       type: object
       required: [outcomeId, title, imageUrl, frozen]
@@ -3344,7 +3344,7 @@ components:
         orderId: { type: string, description: 'The order: a limit fill names its limit order; a market buy names its buy request (the same id a later trade.refunded carries).' }
         amountSats: { $ref: '#/components/schemas/Sats', description: Buys only. The stake taken from the balance (same as stakeSats). }
         stakeSats: { $ref: '#/components/schemas/Sats', description: 'Buys only. What the user was charged. If part could not fill, trade.refunded with the same orderId gives it back: paid = stakeSats minus the refund.' }
-        shares: { type: string, pattern: '^[0-9]+$', description: 'Whole shares, rounded down as Predyx settles them. Sells always; buys when the ledger row carries them.' }
+        shares: { type: string, pattern: '^[0-9]+$', description: 'Whole shares, rounded down as Predyx settles them. Sells: the shares sold. Market buys: the shares the buy got, from its settled trade; the event is sent once the buy has executed (without shares only if it never settled within 10 minutes). Limit fills: when the ledger row carries them.' }
         feeSats: { $ref: '#/components/schemas/Sats', description: 'Buys only, when known: the fixed platform fee (the market fee is inside the stake).' }
         proceedsSats: { $ref: '#/components/schemas/Sats', description: Sells only. What the user received. }
         transactionId: { type: string }

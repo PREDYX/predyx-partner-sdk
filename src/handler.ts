@@ -52,7 +52,8 @@ const MARKET = /^[0-9a-f-]{36}$/i;
  *   GET  /categories
  *   GET  /markets?status=&sort=&category=&type=&pricing=&q=&limit=&cursor=
  *   GET  /me                           GET /me/positions        GET /me/orders?marketId=
- *   GET  /me/transactions
+ *   GET  /me/orders?page=&limit=       (open orders in every market, paged: page, limit, total, hasMore)
+ *   GET  /me/transactions              (order locks and releases carry lockedSats, orderId and the market when known)
  *   POST /trades                       POST /orders             DELETE /orders/:id
  */
 export function createHandler(o: HandlerOptions): (req: HandlerRequest) => Promise<HandlerResponse> {
@@ -160,7 +161,9 @@ export function createHandler(o: HandlerOptions): (req: HandlerRequest) => Promi
         if (parts[1] === 'orders') return ok(await o.client.users.orders(id, undefined, { page: num(q.page), limit: num(q.limit) }));
         if (parts[1] === 'transactions') {
           const page = (await o.client.users.transactions(id, { limit: num(q.limit), cursor: q.cursor })) as { entries?: Array<Record<string, unknown>>; nextCursor?: unknown };
-          return ok({ transactions: (page.entries ?? []).map(userTransaction), nextCursor: page.nextCursor ?? null });
+          const rows = (page.entries ?? []).map(userTransaction);
+          await fillOrderMarkets(rows, (p) => o.client.users.orders(id, undefined, { page: p, limit: 50 }) as Promise<{ orders?: Array<Record<string, unknown>>; hasMore?: boolean }>);
+          return ok({ transactions: rows, nextCursor: page.nextCursor ?? null });
         }
       }
       if (trading && method === 'POST' && parts.length === 1 && (parts[0] === 'trades' || parts[0] === 'orders')) {
@@ -230,6 +233,9 @@ function publicTrade(t: Record<string, unknown>, me: string | null): Record<stri
  * balance (credits minus debits of the user's legs, signed), its type, market and time. A buy
  * also carries `stakeSats` (what it took from the balance) and `feeSats` (the platform fee leg);
  * `stakeSats`, `costSats` and `feeSats` sent by the bridge on the entry are passed as they are.
+ * An order lock or release (LIMIT_LOCK, LIMIT_UNLOCK, STOP_ESCROW_*) carries `lockedSats`, the
+ * amount moved between available and locked, and `orderId` / `marketId` when the bridge sends
+ * them on the entry (`orderId`, or `referenceType` naming an order with `referenceId`; `marketId`).
  */
 function userTransaction(e: Record<string, unknown>): Record<string, unknown> {
   const legs = Array.isArray(e.legs) ? (e.legs as Array<Record<string, unknown>>) : [];
@@ -246,13 +252,47 @@ function userTransaction(e: Record<string, unknown>): Record<string, unknown> {
     net += (l.direction === 'CREDIT' ? 1n : -1n) * sats;
     if (l.direction === 'DEBIT') debited += sats;
   }
+  if (!marketId && typeof e.marketId === 'string' && e.marketId) marketId = e.marketId;
   const row: Record<string, unknown> = { transactionId: e.transactionId ?? null, type: e.type ?? 'UNKNOWN', amountSats: net.toString(), marketId, createdAt: e.postedAt ?? null };
   if (e.type === 'BUY_SHARE' || e.type === 'LIMIT_FILL_SETTLE') {
     row.stakeSats = debited.toString();
     row.feeSats = fee.toString();
   }
-  for (const k of ['stakeSats', 'costSats', 'feeSats'] as const) if (typeof e[k] === 'string' && /^\d+$/.test(e[k] as string)) row[k] = e[k];
+  // A lock or release moves money between the user's own available and locked accounts: the
+  // balance change is 0, the amount moved is what one side debited.
+  if (typeof e.type === 'string' && LOCK_TYPES.has(e.type)) row.lockedSats = debited.toString();
+  const orderId = typeof e.orderId === 'string' ? e.orderId : typeof e.referenceId === 'string' && /order/i.test(String(e.referenceType ?? '')) ? e.referenceId : null;
+  if (orderId) row.orderId = orderId;
+  for (const k of ['stakeSats', 'costSats', 'feeSats', 'lockedSats'] as const) if (typeof e[k] === 'string' && /^\d+$/.test(e[k] as string)) row[k] = e[k];
   return row;
+}
+
+const LOCK_TYPES = new Set(['LIMIT_LOCK', 'LIMIT_UNLOCK', 'STOP_ESCROW_LOCK', 'STOP_ESCROW_UNLOCK']);
+
+/**
+ * Rows that name their order but not its market (an order lock or release has no market leg):
+ * the market comes from another row of the same order on the page, else from the user's open
+ * orders in every market, read once for the whole page (paged, up to 4 pages), never per row.
+ */
+async function fillOrderMarkets(
+  rows: Array<Record<string, unknown>>,
+  openOrders: (page: number) => Promise<{ orders?: Array<Record<string, unknown>>; hasMore?: boolean }>,
+): Promise<void> {
+  const known = new Map<string, string>();
+  for (const r of rows) if (typeof r.orderId === 'string' && typeof r.marketId === 'string') known.set(r.orderId, r.marketId);
+  const missing = () => rows.filter((r) => !r.marketId && typeof r.orderId === 'string' && !known.has(r.orderId));
+  if (missing().length) {
+    try {
+      for (let p = 1; p <= 4 && missing().length; p++) {
+        const page = await openOrders(p);
+        for (const o of page.orders ?? []) if (typeof o.orderId === 'string' && typeof o.marketId === 'string') known.set(o.orderId, o.marketId);
+        if (!page.hasMore) break;
+      }
+    } catch {
+      // the rows stay without a market
+    }
+  }
+  for (const r of rows) if (!r.marketId && typeof r.orderId === 'string' && known.has(r.orderId)) r.marketId = known.get(r.orderId)!;
 }
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const num = (v?: string) => (v === undefined || v === '' || !Number.isFinite(Number(v)) ? undefined : Number(v));

@@ -3993,7 +3993,8 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                   "open",
                   "paused",
                   "closed",
-                  "resolved"
+                  "resolved",
+                  "voided"
                 ]
               },
               "endTime": {
@@ -4168,7 +4169,8 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                 "open",
                 "paused",
                 "closed",
-                "resolved"
+                "resolved",
+                "voided"
               ]
             },
             "endTime": {
@@ -4345,7 +4347,8 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
             "open",
             "paused",
             "closed",
-            "resolved"
+            "resolved",
+            "voided"
           ]
         },
         "endTime": {
@@ -4509,7 +4512,8 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
             "open",
             "paused",
             "closed",
-            "resolved"
+            "resolved",
+            "voided"
           ]
         },
         "endTime": {
@@ -4626,7 +4630,8 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
             "open",
             "paused",
             "closed",
-            "resolved"
+            "resolved",
+            "voided"
           ]
         },
         "pausesLeftToday": {
@@ -4661,7 +4666,8 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
             "open",
             "paused",
             "closed",
-            "resolved"
+            "resolved",
+            "voided"
           ]
         },
         "pausesLeftToday": {
