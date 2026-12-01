@@ -50,5 +50,6 @@
     "socket.io-client": "^4.8.1",
     "typescript": "^5.9.3",
     "yaml": "2.9.0"
-  }
+  },
+  "homepage": "https://partners.predyx.com"
 }
