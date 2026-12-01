@@ -1,9 +1,42 @@
 # @predyx/partner-sdk
 
-Server-side SDK for the Predyx partner bridge API v1 (`https://bridge.predyx.com/v1`).
-Status: 0.1.0, not published. The API contract is in `openapi/partner-api.v1.yaml`.
+The official server-side SDK for the Predyx Partner API: run prediction markets on your own site,
+with your own users and brand, on Predyx's markets, matching, ledger and settlement.
+
+- Signs every request (Ed25519) and talks to `https://bridge.predyx.com/v1`.
+- Typed calls for balances, users, markets, trades, orders, events and webhooks.
+- The backend for the [Predyx UI kit](https://www.npmjs.com/package/@predyx/partner-ui-kit) in one line.
+- An in-memory test bridge for your own tests.
 
 Use it only on your server: the API key's private key must never reach a browser.
+
+Full documentation: **[partners.predyx.com/docs](https://partners.predyx.com/docs)**. The API
+contract (OpenAPI 3.1) ships in this package: `openapi/partner-api.v1.yaml`.
+
+## Install
+
+```sh
+npm install @predyx/partner-sdk
+```
+
+Node.js 22.18 or later. `socket.io-client` (^4.7) is needed only for the live event stream.
+
+## Getting started
+
+1. Apply on [partners.predyx.com](https://partners.predyx.com). While you wait for approval you
+   can build against the test mode (an in-memory bridge, see "Test mode" below).
+2. Create a key pair on your server (below) and add the public key in the panel
+   (Developers → API keys). You get a key id (`pk_...`) with the scopes you chose.
+3. Add your server's outgoing IP addresses in the panel (Developers → Server addresses); a key
+   can be limited to them.
+4. Fund your treasury in the panel (Lightning), then allocate sats to your users.
+5. Make your first call:
+
+   ```ts
+   import { PredyxClient } from '@predyx/partner-sdk';
+   const predyx = new PredyxClient({ keyId: process.env.PREDYX_KEY_ID!, privateKey: process.env.PREDYX_PRIVATE_KEY! });
+   console.log(await predyx.balance());
+   ```
 
 ## Keys
 
@@ -97,6 +130,9 @@ import { verifyWebhook } from '@predyx/partner-sdk';
 const event = verifyWebhook(rawBody, req.headers['predyx-signature'], { publicKey: predyxWebhookKeyPem });
 ```
 
+`predyxWebhookKeyPem` is Predyx's webhook signing key: `(await predyx.webhook.get()).signingPublicKey`.
+Fetch it once and keep it in your configuration.
+
 Register with `predyx.webhook.set({ url: 'https://...' })` (https, port 443, a public host name).
 Events are sent in order, one at a time; a failure is retried with growing delays and after 24 hours
 of failures the webhook is turned off (events stay in `/v1/events`).
@@ -166,14 +202,12 @@ The SDK follows [semantic versioning](https://semver.org); changes are listed in
   `/v2` would come with a new SDK major.
 - Answers may gain fields at any time (additive); do not fail on unknown fields.
 
-## Development
+## Support and security
 
-```
-npm test            # unit tests (Node >= 22.18, runs TypeScript directly)
-npm run test:contract  # every bridge route is described in the OpenAPI document
-```
-
-The package runs TypeScript directly (Node type stripping). Node refuses to strip types inside
-`node_modules`, so an installed tarball (`npm pack`, or a registry release) does not run yet;
-a linked or path install (`npm install ../partner-sdk`) does. Publishing needs a build step to
-JavaScript first.
+- Questions and integration help: [partners@predyx.com](mailto:partners@predyx.com), or the help
+  button in the partner panel.
+- Service status: [status.predyx.com](https://status.predyx.com).
+- A leaked key: revoke it at once in the panel (Developers → API keys → Revoke) or use the
+  emergency stop; see "Keys: rotation, leaked keys and emergency stop" in the docs.
+- Security issues in the SDK or the API: [security@predyx.com](mailto:security@predyx.com). Please
+  do not open a public issue for them.
