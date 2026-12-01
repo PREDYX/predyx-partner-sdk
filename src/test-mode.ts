@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 
 /**
- * Test mode (design §4.4): an in-memory stand-in for the bridge, for the partner's own tests and
+ * Test mode: an in-memory stand-in for the bridge, for the partner's own tests and
  * local development. Pass `bridge.fetch` to `new PredyxClient({ fetch })`; signatures are not
  * checked. Answers have the documented shapes (checked against the API document in this repo's
  * tests), with the real units: one share pays 1 sat if its outcome wins, so buying `n` sats at

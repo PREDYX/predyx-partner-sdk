@@ -1,5 +1,5 @@
 /**
- * The partner's display unit (design §20). Predyx moves sats only; the partner may show its users
+ * The partner's display unit. Predyx moves sats only; the partner may show its users
  * another unit (a site coin, USD, EUR). Conversion happens here, at the edge, with exact decimal
  * arithmetic (no floating point):
  *   - unit -> sats rounds DOWN to whole sats (the user never gets more than the rate allows);

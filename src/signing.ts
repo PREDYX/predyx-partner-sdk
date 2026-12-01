@@ -1,7 +1,7 @@
 import { createHash, createPrivateKey, randomBytes, sign, type KeyObject } from 'node:crypto';
 
 /**
- * Request signature v1, the same one bridge-auth verifies (bridge-auth/src/canonical.ts).
+ * Request signature v1, the one the Predyx partner API verifies.
  * The partner's backend signs, with its Ed25519 private key, the UTF-8 bytes of:
  *
  *   PREDYX-V1\n<METHOD>\n<path and query as sent>\n<unix seconds>\n<nonce>\n<sha256 hex of body>\n<Idempotency-Key or empty>

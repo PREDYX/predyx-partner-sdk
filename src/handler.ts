@@ -41,7 +41,7 @@ export interface HandlerOptions {
 const MARKET = /^[0-9a-f-]{36}$/i;
 
 /**
- * Server handler for the UI kit (design §4.4). The browser talks to the partner's backend, never
+ * Server handler for the UI kit. The browser talks to the partner's backend, never
  * to the bridge; this handler exposes a small, fixed set of operations and fills in the user from
  * the partner's own session. The API key stays on the server.
  *
