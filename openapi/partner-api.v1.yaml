@@ -1378,7 +1378,7 @@ paths:
       tags: [resolution]
       operationId: collectMarket
       summary: Move what is left in a resolved market to the partner balance
-      description: 'LMSR markets only: an order-book (clob) market holds no liquidity of its own. `400 Market is not resolved yet`; `400 Creator payout is not available for order-book (CLOB) markets`.'
+      description: 'LMSR markets only: an order-book (clob) market holds no liquidity of its own. Collect once per market. `400 Market is not resolved yet`; `400 Creator payout is not available for order-book (CLOB) markets`; `400 Creator payout already processed`; `400 No remaining balance for creator payout`.'
       x-predyx-scope: resolve
       x-predyx-limit-class: money
       x-predyx-idempotency: required
@@ -1687,8 +1687,11 @@ paths:
       description: |
         Same common rules as `POST /v1/trades`, including `402 INSUFFICIENT_BALANCE` for a buy whose
         locked amount exceeds the sub-user's balance and `429 SUB_USER_RATE_LIMITED`.
-        An order is at least 100 shares (`400 Order size must be at least 100 shares`); shares are
-        whole. Limit and stop orders need an order book: a `clob` or `hybrid` market (`400` on
+        A buy order is at least 100 shares (`400 Order size must be at least 100 shares`), also when
+        sized with `amountSats`; a sell order is at least 1 share; shares are whole. Prices use a 0.01
+        tick (`400 Price must be in increments of 0.01`). Each user can have at most 50 open limit
+        orders and 50 pending stop orders (`400 Maximum open limit orders (50) reached`). `postOnly`
+        that would cross the book is `400 POST_ONLY_WOULD_CROSS`; `gtd` needs a future `expiresAt`. Limit and stop orders need an order book: a `clob` or `hybrid` market (`400` on
         an `lmsr` market). The same Idempotency-Key with a different body is
         `409 IDEMPOTENCY_KEY_REUSED`.
       x-predyx-scope: trade

@@ -191,13 +191,11 @@ The SDK follows [semantic versioning](https://semver.org); changes are listed in
 
 - Public API: what `src/index.ts` exports (functions, classes, their options and types), the
   `predyx` CLI and its options, and the supported Node versions (`engines`).
-- 1.x and later: patch = fixes only; minor = additions that do not break existing code (new
+- Patch = fixes only; minor = additions that do not break existing code (new
   routes, new optional options, new fields in answers); major = anything that can break a build or
   a running integration (removed or renamed exports or options, changed defaults, a newer minimum
   Node version). A deprecated feature stays for at least one minor release before it is removed in
   the next major.
-- 0.x (now): the bridge contract is still a draft, so a minor release (0.1 → 0.2) may break;
-  patch releases do not. Pin `~0.1.0` until 1.0.
 - The SDK version is separate from the API version: every SDK release talks to `/v1`. A future
   `/v2` would come with a new SDK major.
 - Answers may gain fields at any time (additive); do not fail on unknown fields.

@@ -112,7 +112,10 @@ export function parseBridgeTiming(value: string | null | undefined): Record<stri
 export interface RequestOptions {
   query?: Record<string, string | number | boolean | undefined | null>;
   body?: unknown;
-  /** Required by the bridge on money and create routes; the client makes one if not given. */
+  /**
+   * Required by the bridge on money and create routes; the client makes one if not given.
+   * 8–128 characters of `A-Z a-z 0-9 . _ : -`; anything else answers `401 bad_headers`.
+   */
   idempotencyKey?: string;
   /** Set for the routes whose Idempotency-Key the bridge requires. */
   idempotent?: boolean;

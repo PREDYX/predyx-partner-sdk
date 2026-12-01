@@ -1,7 +1,6 @@
 {
   "name": "@predyx/partner-sdk",
-  "version": "0.1.0",
-  "private": true,
+  "version": "1.0.0",
   "license": "MIT",
   "description": "Server-side SDK for the Predyx partner bridge API v1: signed requests, idempotency, typed calls, webhook verification, live events, UI kit handler.",
   "type": "module",
@@ -52,5 +51,15 @@
     "typescript": "^5.9.3",
     "yaml": "2.9.0"
   },
-  "homepage": "https://partners.predyx.com"
+  "homepage": "https://partners.predyx.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PREDYX/predyx-partner-sdk.git"
+  },
+  "bugs": {
+    "url": "https://github.com/PREDYX/predyx-partner-sdk/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
 }

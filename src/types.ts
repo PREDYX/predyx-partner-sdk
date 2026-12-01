@@ -173,7 +173,12 @@ export type TradeRequest =
 
 /**
  * A limit or stop order: order-book (clob) markets only (`400` on LMSR).
- * Size is at least 100 shares (`400 Order size must be at least 100 shares`); `price` is a probability (0..1).
+ * - a buy is at least 100 shares (`400 Order size must be at least 100 shares`), also when sized
+ *   with `amountSats`; a sell is at least 1 share;
+ * - `price` is a probability on a 0.01 tick (`400 Price must be in increments of 0.01`);
+ * - at most 50 open limit and 50 pending stop orders per user;
+ * - `postOnly` that would cross the book answers `400 POST_ONLY_WOULD_CROSS`;
+ * - `timeInForce: 'gtd'` needs a future `expiresAt`.
  */
 export interface OrderRequest {
   externalUserId: string;
