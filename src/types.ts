@@ -80,6 +80,16 @@ export interface PartnerFees {
   limitSellBps: number;
 }
 
+/**
+ * A new market. Rules the server enforces:
+ * - `type: 'binary'` has exactly 2 outcomes, `'multiple'` 2..50;
+ * - LMSR (`pricing: 'lmsr'`, default) needs `liquiditySats` from your treasury
+ *   (`400 liquiditySats is too small for this market` when it cannot back the curve);
+ *   order-book (`'clob'`) takes no liquidity (`400` if sent);
+ * - a `'multiple'` + `'clob'` market must include an outcome titled exactly
+ *   `Other / None of the above` (the catch-all), or the answer is 400;
+ * - `markets.collect()` after resolution applies to LMSR markets only.
+ */
 export interface CreateMarketRequest {
   title: string;
   description?: string;
@@ -148,6 +158,12 @@ export interface PlatformFees {
   depositFeeBps: number;
 }
 
+/**
+ * A market trade. Rules the server enforces:
+ * - a buy spends at least 100 sats (`400 Minimum stake is 100 sats.`);
+ * - `maxSlippageBps` is 0..500, default 200 (2 %): how far the average fill may move from the current price;
+ * - on an order-book (clob) market a market buy only fills against resting orders.
+ */
 export type TradeRequest =
   | { externalUserId: string; marketId: string; outcomeId: string; side: 'buy'; amountSats: Sats | number; maxSlippageBps?: number }
   /** Sell by amount: at least this much after fees, sized into whole shares (as the sell quote). */
@@ -155,6 +171,10 @@ export type TradeRequest =
   /** Sell a number of shares (e.g. a whole position). */
   | { externalUserId: string; marketId: string; outcomeId: string; side: 'sell'; shares: number; amountSats?: never; maxSlippageBps?: number };
 
+/**
+ * A limit or stop order: order-book (clob) markets only (`400` on LMSR).
+ * Size is at least 100 shares (`400 Order size must be at least 100 shares`); `price` is a probability (0..1).
+ */
 export interface OrderRequest {
   externalUserId: string;
   marketId: string;

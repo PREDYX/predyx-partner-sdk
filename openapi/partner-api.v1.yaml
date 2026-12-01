@@ -1378,7 +1378,7 @@ paths:
       tags: [resolution]
       operationId: collectMarket
       summary: Move what is left in a resolved market to the partner balance
-      description: '`400 Market is not resolved yet`.'
+      description: 'LMSR markets only: an order-book (clob) market holds no liquidity of its own. `400 Market is not resolved yet`; `400 Creator payout is not available for order-book (CLOB) markets`.'
       x-predyx-scope: resolve
       x-predyx-limit-class: money
       x-predyx-idempotency: required
