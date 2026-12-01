@@ -2,6 +2,7 @@
   "name": "@predyx/partner-sdk",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "Server-side SDK for the Predyx partner bridge API v1: signed requests, idempotency, typed calls, webhook verification, live events, UI kit handler.",
   "type": "module",
   "engines": {
