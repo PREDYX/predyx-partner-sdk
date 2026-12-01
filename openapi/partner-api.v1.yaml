@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Predyx Partner Bridge API
-  version: 1.0.0-draft
+  version: 1.0.0
   summary: Signed server-to-server API for Predyx white-label partners.
   description: |
     The partner bridge (`https://bridge.predyx.com/v1/...`) is the only way a partner's backend
