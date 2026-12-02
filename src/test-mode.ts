@@ -86,6 +86,8 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
   const emit = (type: string, data: Record<string, unknown>) =>
     events.push({ eventId: `evt_${randomBytes(12).toString('hex')}`, cursor: String(events.length + 1), type, occurredAt: now(), data });
   const err = (status: number, code: string, message: string) => ({ status, body: { statusCode: status, code, message } });
+  // As the real bridge answers pause, resume, resolve and void on a resolved market (no code).
+  const alreadyResolved = () => ({ status: 400, body: { statusCode: 400, message: 'Market is already resolved', error: 'Bad Request' } });
   const amount = (v: unknown) => (/^[1-9]\d{0,15}$/.test(String(v)) ? BigInt(String(v)) : null);
   const userView = (u: User) => ({ externalUserId: u.externalUserId, displayName: u.displayName, status: u.status, availableSats: u.availableSats.toString(), lockedSats: '0', createdAt: u.createdAt });
   const marketView = (m: Market) => ({
@@ -335,12 +337,12 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
       // Market states (admin scopes on the real bridge): pause, resume, resolve, void. A void
       // comes back as the bridge sends it today: `resolved` without a winning outcome.
       if (method === 'POST' && (c === 'pause' || c === 'resume')) {
-        if (m.status === 'resolved') return err(409, 'MARKET_RESOLVED', 'The market is already resolved');
+        if (m.status === 'resolved') return alreadyResolved();
         m.status = c === 'pause' ? 'paused' : 'open';
         return { status: 200, body: marketView(m) };
       }
       if (method === 'POST' && (c === 'resolve' || c === 'void')) {
-        if (m.status === 'resolved') return err(409, 'MARKET_RESOLVED', 'The market is already resolved');
+        if (m.status === 'resolved') return alreadyResolved();
         const winner = c === 'resolve' ? m.outcomes.find((x) => x.outcomeId === body?.winningOutcomeId) : undefined;
         if (c === 'resolve' && !winner) return err(400, 'BAD_REQUEST', 'winningOutcomeId must be one of the market outcomes');
         m.status = 'resolved';
