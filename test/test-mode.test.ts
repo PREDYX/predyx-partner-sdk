@@ -41,6 +41,7 @@ describe('test mode', () => {
     assert.equal(won.winningOutcomeId, yes);
     const voided = await client.markets.void(b.marketId);
     assert.equal(voided.winningOutcomeId, null);
+    assert.equal(voided.status, 'voided');
     // 2000 shares at 0.5: 2000 - 0.20% (4) - 1 = 1995; the void refunds the 500 stake
     assert.equal((await client.users.get('alice')).availableSats, String(10_000 - 1500 + 1995 + 500));
     const pos = (await client.users.positions('alice')).positions as Array<{ marketId: string; winner: boolean | null }>;

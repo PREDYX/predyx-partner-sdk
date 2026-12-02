@@ -58,7 +58,7 @@ interface Market {
   categories: string[];
   type: 'binary' | 'multiple';
   pricing: string;
-  status: 'open' | 'paused' | 'resolved';
+  status: 'open' | 'paused' | 'resolved' | 'voided';
   resolvedAt: string | null;
   endTime: string | null;
   createdAt: string;
@@ -87,6 +87,7 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
     events.push({ eventId: `evt_${randomBytes(12).toString('hex')}`, cursor: String(events.length + 1), type, occurredAt: now(), data });
   const err = (status: number, code: string, message: string) => ({ status, body: { statusCode: status, code, message } });
   // As the real bridge answers pause, resume, resolve and void on a resolved market (no code).
+  const final = (m: { status: string }) => m.status === 'resolved' || m.status === 'voided';
   const alreadyResolved = () => ({ status: 400, body: { statusCode: 400, message: 'Market is already resolved', error: 'Bad Request' } });
   const amount = (v: unknown) => (/^[1-9]\d{0,15}$/.test(String(v)) ? BigInt(String(v)) : null);
   const userView = (u: User) => ({ externalUserId: u.externalUserId, displayName: u.displayName, status: u.status, availableSats: u.availableSats.toString(), lockedSats: '0', createdAt: u.createdAt });
@@ -259,7 +260,7 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
               averagePrice: h.shares > 0 ? Math.round((h.costSats / h.shares) * 10_000) / 10_000 : null,
               boughtSats: String(h.boughtSats),
               soldSats: String(h.soldSats),
-              marketResolved: m?.status === 'resolved',
+              marketResolved: m?.status === 'resolved' || m?.status === 'voided',
               lastTradeAt: h.lastTradeAt,
               currentPrice: price,
               valueSats: value === null ? null : String(value),
@@ -286,7 +287,7 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
         const ended = (m: Market) => !!m.endTime && Date.parse(m.endTime) <= Date.now();
         let list = [...markets.values()].filter(
           (m) =>
-            (status === 'all' || (status === 'open' && m.status !== 'resolved') || (status === 'resolved' && m.status === 'resolved') || (status === 'closed' && m.status !== 'resolved' && ended(m))) &&
+            (status === 'all' || (status === 'open' && !final(m)) || (status === 'resolved' && m.status === 'resolved') || (status === 'voided' && m.status === 'voided') || (status === 'closed' && !final(m) && ended(m))) &&
             (!q.get('category') || m.categories.includes(q.get('category')!)) &&
             (!q.get('type') || m.type === q.get('type')) &&
             (!q.get('pricing') || m.pricing === q.get('pricing')) &&
@@ -334,18 +335,18 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
           body: { marketId: m.marketId, outcomeId: outcome.outcomeId, side: 'buy', amountSats: sats.toString(), shares, costSats: String(cost), feeSats: '0', totalSats: String(cost), averagePrice: shares ? cost / shares : null, price: outcome.price, priceImpact: 0, fromBookShares: 0, fromCurveShares: shares, maxPayoutSats: String(shares) },
         };
       }
-      // Market states (admin scopes on the real bridge): pause, resume, resolve, void. A void
-      // comes back as the bridge sends it today: `resolved` without a winning outcome.
+      // Market states (admin scopes on the real bridge): pause, resume, resolve, void. A voided
+      // market is `voided` with no winning outcome, as the bridge answers.
       if (method === 'POST' && (c === 'pause' || c === 'resume')) {
-        if (m.status === 'resolved') return alreadyResolved();
+        if (final(m)) return alreadyResolved();
         m.status = c === 'pause' ? 'paused' : 'open';
         return { status: 200, body: marketView(m) };
       }
       if (method === 'POST' && (c === 'resolve' || c === 'void')) {
-        if (m.status === 'resolved') return alreadyResolved();
+        if (final(m)) return alreadyResolved();
         const winner = c === 'resolve' ? m.outcomes.find((x) => x.outcomeId === body?.winningOutcomeId) : undefined;
         if (c === 'resolve' && !winner) return err(400, 'BAD_REQUEST', 'winningOutcomeId must be one of the market outcomes');
-        m.status = 'resolved';
+        m.status = winner ? 'resolved' : 'voided';
         m.winningOutcomeId = winner?.outcomeId ?? null;
         m.resolvedAt = now();
         if (winner) for (const x of m.outcomes) x.price = x === winner ? 1 : 0;
@@ -381,7 +382,7 @@ export function createTestBridge(o: TestBridgeOptions = {}) {
         for (const slug of m.categories) {
           const c = counts.get(slug) ?? { marketCount: 0, openMarketCount: 0 };
           c.marketCount++;
-          if (m.status !== 'resolved') c.openMarketCount++;
+          if (!final(m)) c.openMarketCount++;
           counts.set(slug, c);
         }
       }

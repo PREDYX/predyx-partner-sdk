@@ -1,6 +1,6 @@
 {
   "name": "@predyxcom/partner-sdk",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "license": "MIT",
   "description": "Server-side SDK for the Predyx partner bridge API v1: signed requests, idempotency, typed calls, webhook verification, live events, UI kit handler.",
   "type": "module",
@@ -18,7 +18,7 @@
     }
   },
   "bin": {
-    "predyx": "./dist/bin/predyx.js"
+    "predyx": "dist/bin/predyx.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

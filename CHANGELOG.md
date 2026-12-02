@@ -3,6 +3,12 @@
 All notable changes to `@predyxcom/partner-sdk`. Versions follow the policy in
 [README.md](README.md#versioning) (semantic versioning).
 
+## 1.0.1 (2026-12-02)
+
+- Test mode: a voided market now has `status: 'voided'` (it said `resolved` with no winner), as the
+  bridge answers; `voided` markets count as finished in lists and positions.
+- Package metadata: `bin` path normalised (no change to the `predyx` command).
+
 ## 1.0.0 (2026-12-02)
 
 First public release, for the Predyx partner API v1 (`https://bridge.predyx.com/v1`, contract in
