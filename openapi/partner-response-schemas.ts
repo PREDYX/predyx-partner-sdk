@@ -5188,6 +5188,17 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
         "reason": {
           "type": "string"
         },
+        "collectableSats": {
+          "allOf": [
+            {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^-?\\d+$"
+            }
+          ]
+        },
         "computedAt": {
           "type": "string",
           "format": "date-time"

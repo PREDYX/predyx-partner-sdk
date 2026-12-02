@@ -2789,11 +2789,14 @@ components:
     SettlementPreview:
       type: object
       required: [marketId, available]
-      description: When `available` is false only `marketId`, `available` and `reason` are present.
+      description: When `available` is false only `marketId`, `available`, `reason` and (for a resolved market) `collectableSats` are present.
       properties:
         marketId: { type: string }
         available: { type: boolean }
         reason: { type: string, description: Only when `available` is false. }
+        collectableSats:
+          allOf: [{ $ref: '#/components/schemas/NullableSats' }]
+          description: Resolved market only. What `POST /v1/markets/{marketId}/collect` would still take back; '0' once collected, null when unknown.
         computedAt:
           type: string
           format: date-time
