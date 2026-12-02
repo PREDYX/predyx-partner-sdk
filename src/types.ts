@@ -65,10 +65,7 @@ export interface StatementQuery {
 
 export type MarketType = 'binary' | 'multiple';
 export type Pricing = 'lmsr' | 'clob' | 'hybrid';
-/**
- * `voided`: every stake refunded, no winner. The bridge is adding this status; until it does, a
- * voided market comes as `resolved` with `winningOutcomeId: null`.
- */
+/** `voided`: finished without a winner (cancelled), every stake refunded. */
 export type MarketStatus = 'pending' | 'open' | 'paused' | 'closed' | 'resolved' | 'voided';
 
 /** The partner's own fees on a market, in basis points (0.35% = 35). */
@@ -221,6 +218,7 @@ export type PartnerEventType =
   | 'user.unfrozen'
   | 'partner.limit.changed'
   | 'partner.platform_fee.changed'
+  | 'partner.emergency_stop.changed'
   | 'webhook.disabled';
 
 export interface PartnerEvent {

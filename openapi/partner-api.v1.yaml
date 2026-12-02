@@ -280,6 +280,7 @@ paths:
               schema: { $ref: '#/components/schemas/MoveResponse' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '402': { $ref: '#/components/responses/InsufficientBalance' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
@@ -2022,7 +2023,7 @@ components:
               - $ref: '#/components/schemas/MarketRateLimitedError'
               - $ref: '#/components/schemas/MarketBusyError'
     InsufficientBalance:
-      description: The sub-user's available balance is below what the buy needs. Nothing was placed.
+      description: 'The available balance is below what the request needs (the sub-user''s for a buy or take-back, the treasury''s for an allocate). Nothing was placed or moved.'
       content:
         application/json:
           schema: { $ref: '#/components/schemas/InsufficientBalanceError' }
@@ -3094,6 +3095,7 @@ components:
         - user.unfrozen
         - partner.limit.changed
         - partner.platform_fee.changed
+        - partner.emergency_stop.changed
         - webhook.disabled
     EventBase:
       type: object
@@ -3133,6 +3135,7 @@ components:
         - $ref: '#/components/schemas/UserUnfrozenEvent'
         - $ref: '#/components/schemas/PartnerLimitChangedEvent'
         - $ref: '#/components/schemas/PlatformFeeChangedEvent'
+        - $ref: '#/components/schemas/EmergencyStopChangedEvent'
         - $ref: '#/components/schemas/WebhookDisabledEvent'
       discriminator:
         propertyName: type
@@ -3160,6 +3163,7 @@ components:
           user.unfrozen: '#/components/schemas/UserUnfrozenEvent'
           partner.limit.changed: '#/components/schemas/PartnerLimitChangedEvent'
           partner.platform_fee.changed: '#/components/schemas/PlatformFeeChangedEvent'
+          partner.emergency_stop.changed: '#/components/schemas/EmergencyStopChangedEvent'
           webhook.disabled: '#/components/schemas/WebhookDisabledEvent'
     EventList:
       type: object
@@ -3323,6 +3327,12 @@ components:
         - properties:
             type: { const: partner.platform_fee.changed }
             data: { $ref: '#/components/schemas/PlatformFeeChangedEventData' }
+    EmergencyStopChangedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventBase'
+        - properties:
+            type: { const: partner.emergency_stop.changed }
+            data: { $ref: '#/components/schemas/EmergencyStopChangedEventData' }
     WebhookDisabledEvent:
       allOf:
         - $ref: '#/components/schemas/EventBase'
@@ -3505,6 +3515,14 @@ components:
         setting: { type: string }
         from: { type: [string, 'null'], pattern: '^\d+$', description: The previous value as a decimal string; `null` when it was not set. }
         to: { type: string, pattern: '^\d+$', description: The new value as a decimal string. }
+        by: { $ref: '#/components/schemas/AuditActor' }
+    EmergencyStopChangedEventData:
+      type: object
+      description: Your own emergency stop was set or lifted (Developers → Emergency stop). While `stopped` is true the bridge answers `403 partner_blocked` to every key.
+      required: [stopped, reason, by]
+      properties:
+        stopped: { type: boolean }
+        reason: { type: [string, 'null'] }
         by: { $ref: '#/components/schemas/AuditActor' }
     WebhookDisabledEventData:
       type: object

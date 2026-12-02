@@ -1189,6 +1189,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "user.unfrozen",
                           "partner.limit.changed",
                           "partner.platform_fee.changed",
+                          "partner.emergency_stop.changed",
                           "webhook.disabled"
                         ]
                       },
@@ -1276,6 +1277,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "user.unfrozen",
                           "partner.limit.changed",
                           "partner.platform_fee.changed",
+                          "partner.emergency_stop.changed",
                           "webhook.disabled"
                         ]
                       },
@@ -1363,6 +1365,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "user.unfrozen",
                           "partner.limit.changed",
                           "partner.platform_fee.changed",
+                          "partner.emergency_stop.changed",
                           "webhook.disabled"
                         ]
                       },
@@ -1488,6 +1491,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "user.unfrozen",
                           "partner.limit.changed",
                           "partner.platform_fee.changed",
+                          "partner.emergency_stop.changed",
                           "webhook.disabled"
                         ]
                       },
@@ -1586,6 +1590,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "user.unfrozen",
                           "partner.limit.changed",
                           "partner.platform_fee.changed",
+                          "partner.emergency_stop.changed",
                           "webhook.disabled"
                         ]
                       },
@@ -1682,6 +1687,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "user.unfrozen",
                           "partner.limit.changed",
                           "partner.platform_fee.changed",
+                          "partner.emergency_stop.changed",
                           "webhook.disabled"
                         ]
                       },
@@ -1773,6 +1779,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "user.unfrozen",
                           "partner.limit.changed",
                           "partner.platform_fee.changed",
+                          "partner.emergency_stop.changed",
                           "webhook.disabled"
                         ]
                       },
@@ -1856,6 +1863,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "user.unfrozen",
                           "partner.limit.changed",
                           "partner.platform_fee.changed",
+                          "partner.emergency_stop.changed",
                           "webhook.disabled"
                         ]
                       },
@@ -1957,6 +1965,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "user.unfrozen",
                           "partner.limit.changed",
                           "partner.platform_fee.changed",
+                          "partner.emergency_stop.changed",
                           "webhook.disabled"
                         ]
                       },
@@ -2076,6 +2085,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "user.unfrozen",
                           "partner.limit.changed",
                           "partner.platform_fee.changed",
+                          "partner.emergency_stop.changed",
                           "webhook.disabled"
                         ]
                       },
@@ -2158,6 +2168,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "user.unfrozen",
                           "partner.limit.changed",
                           "partner.platform_fee.changed",
+                          "partner.emergency_stop.changed",
                           "webhook.disabled"
                         ]
                       },
@@ -2236,6 +2247,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "user.unfrozen",
                           "partner.limit.changed",
                           "partner.platform_fee.changed",
+                          "partner.emergency_stop.changed",
                           "webhook.disabled"
                         ]
                       },
@@ -2318,6 +2330,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "user.unfrozen",
                           "partner.limit.changed",
                           "partner.platform_fee.changed",
+                          "partner.emergency_stop.changed",
                           "webhook.disabled"
                         ]
                       },
@@ -2400,6 +2413,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "user.unfrozen",
                           "partner.limit.changed",
                           "partner.platform_fee.changed",
+                          "partner.emergency_stop.changed",
                           "webhook.disabled"
                         ]
                       },
@@ -2504,6 +2518,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "user.unfrozen",
                           "partner.limit.changed",
                           "partner.platform_fee.changed",
+                          "partner.emergency_stop.changed",
                           "webhook.disabled"
                         ]
                       },
@@ -2610,6 +2625,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "user.unfrozen",
                           "partner.limit.changed",
                           "partner.platform_fee.changed",
+                          "partner.emergency_stop.changed",
                           "webhook.disabled"
                         ]
                       },
@@ -2697,6 +2713,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "user.unfrozen",
                           "partner.limit.changed",
                           "partner.platform_fee.changed",
+                          "partner.emergency_stop.changed",
                           "webhook.disabled"
                         ]
                       },
@@ -2780,6 +2797,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "user.unfrozen",
                           "partner.limit.changed",
                           "partner.platform_fee.changed",
+                          "partner.emergency_stop.changed",
                           "webhook.disabled"
                         ]
                       },
@@ -2873,6 +2891,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "user.unfrozen",
                           "partner.limit.changed",
                           "partner.platform_fee.changed",
+                          "partner.emergency_stop.changed",
                           "webhook.disabled"
                         ]
                       },
@@ -2960,6 +2979,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "user.unfrozen",
                           "partner.limit.changed",
                           "partner.platform_fee.changed",
+                          "partner.emergency_stop.changed",
                           "webhook.disabled"
                         ]
                       },
@@ -3047,6 +3067,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "user.unfrozen",
                           "partner.limit.changed",
                           "partner.platform_fee.changed",
+                          "partner.emergency_stop.changed",
                           "webhook.disabled"
                         ]
                       },
@@ -3134,6 +3155,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "user.unfrozen",
                           "partner.limit.changed",
                           "partner.platform_fee.changed",
+                          "partner.emergency_stop.changed",
                           "webhook.disabled"
                         ]
                       },
@@ -3234,6 +3256,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "user.unfrozen",
                           "partner.limit.changed",
                           "partner.platform_fee.changed",
+                          "partner.emergency_stop.changed",
                           "webhook.disabled"
                         ]
                       },
@@ -3334,6 +3357,102 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                           "user.unfrozen",
                           "partner.limit.changed",
                           "partner.platform_fee.changed",
+                          "partner.emergency_stop.changed",
+                          "webhook.disabled"
+                        ]
+                      },
+                      "occurredAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "data": {
+                        "type": "object"
+                      }
+                    }
+                  },
+                  {
+                    "properties": {
+                      "type": {
+                        "const": "partner.emergency_stop.changed"
+                      },
+                      "data": {
+                        "type": "object",
+                        "required": [
+                          "stopped",
+                          "reason",
+                          "by"
+                        ],
+                        "properties": {
+                          "stopped": {
+                            "type": "boolean"
+                          },
+                          "reason": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "by": {
+                            "type": "string",
+                            "enum": [
+                              "predyx",
+                              "partner",
+                              "system"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "allOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "eventId",
+                      "cursor",
+                      "type",
+                      "occurredAt",
+                      "data"
+                    ],
+                    "properties": {
+                      "eventId": {
+                        "type": "string",
+                        "pattern": "^evt_[0-9a-f]{24}$"
+                      },
+                      "cursor": {
+                        "type": "string",
+                        "pattern": "^\\d{1,19}$"
+                      },
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "balance.allocated",
+                          "balance.deallocated",
+                          "trade.filled",
+                          "trade.refunded",
+                          "trade.rejected",
+                          "payout.credited",
+                          "partner.deposit.completed",
+                          "partner.withdraw.completed",
+                          "partner.withdraw.failed",
+                          "market.resolved",
+                          "market.voided",
+                          "market.candidate_eliminated",
+                          "limit.exceeded",
+                          "partner.status.changed",
+                          "partner.key.added",
+                          "partner.key.revoked",
+                          "partner.key.expiring",
+                          "partner.publishable_key.added",
+                          "partner.publishable_key.revoked",
+                          "user.frozen",
+                          "user.unfrozen",
+                          "partner.limit.changed",
+                          "partner.platform_fee.changed",
+                          "partner.emergency_stop.changed",
                           "webhook.disabled"
                         ]
                       },
