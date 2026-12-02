@@ -27,10 +27,11 @@ Node.js 22.18 or later. `socket.io-client` (^4.7) is needed only for the live ev
 
 1. Apply on [partners.predyx.com](https://partners.predyx.com). While you wait for approval you
    can build against the test mode (an in-memory bridge, see "Test mode" below).
-2. Create a key pair on your server (below) and add the public key in the panel
-   (Developers → API keys). You get a key id (`pk_...`) with the scopes you chose.
-3. Add your server's outgoing IP addresses in the panel (Developers → Server addresses); a key
-   can be limited to them.
+2. Request your server's outgoing IP addresses in the panel (Developers → Server addresses).
+   They belong to your account and can be used once Predyx approves them.
+3. Create a key pair on your server (below) and add the public key in the panel
+   (Developers → API keys) with its scopes and one or more approved addresses. You get a key id
+   (`pk_...`). A call from an address not chosen for the key gets `403 ip_denied`.
 4. Fund your treasury in the panel (Lightning), then allocate sats to your users.
 5. Make your first call:
 
@@ -90,8 +91,9 @@ await predyx.trades.create({ externalUserId: 'user-42', marketId: m.marketId, ou
   service; `invalid_signature`, `scope_denied`, `ip_denied` from the bridge. Bridge 404, 429 and
   503 answers are generic on purpose.
 - Amounts are strings of sats in answers. Routes and user ids are case-sensitive.
-- Trades are accepted asynchronously (202); the result arrives as `trade.filled` or
-  `trade.rejected`, or check the order with `users.orders(...)`.
+- Trades and orders are placed asynchronously: the API answers `201` with `accepted: true` and
+  `order.status: "queued"`. The result arrives as `trade.filled` or `trade.rejected`, or check
+  the order with `users.orders(...)`.
 - Withdrawals are read-only in the API (`withdrawals.list()`, `withdrawals.get()`): they are
   requested only in the partner panel, by a person with 2FA, so a leaked API key cannot move
   money out.
