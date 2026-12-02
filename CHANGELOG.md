@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to `@predyx/partner-sdk`. Versions follow the policy in
+All notable changes to `@predyxcom/partner-sdk`. Versions follow the policy in
 [README.md](README.md#versioning) (semantic versioning).
 
 ## 1.0.0 (2026-12-02)

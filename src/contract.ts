@@ -2,7 +2,7 @@
  * The partner API contract as code, generated from openapi/partner-api.v1.yaml
  * (`npm run schemas`): check a request before sending it, or an answer after receiving it.
  *
- *   import { checkResponse, responseChecker } from '@predyx/partner-sdk/contract';
+ *   import { checkResponse, responseChecker } from '@predyxcom/partner-sdk/contract';
  *   const predyx = new PredyxClient({ ..., onResponse: responseChecker('throw') });
  *
  * Separate entry point so the client itself stays small (the schemas are ~150 KB).

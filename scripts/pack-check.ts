@@ -18,17 +18,17 @@ try {
   run(['install', '--no-audit', '--no-fund', join(work, tarball)], work);
   writeFileSync(
     join(work, 'check.mjs'),
-    `import { PredyxClient, verifyWebhook, generateKeyPair } from '@predyx/partner-sdk';
+    `import { PredyxClient, verifyWebhook, generateKeyPair } from '@predyxcom/partner-sdk';
 const k = generateKeyPair();
 const c = new PredyxClient({ keyId: 'pk_000000000000000000000000', privateKey: k.privateKeyPem, baseUrl: 'https://bridge.predyx.com' });
 if (typeof c.request !== 'function' || typeof verifyWebhook !== 'function') throw new Error('exports missing');
-import { checkRequest, checkResponse } from '@predyx/partner-sdk/contract';
+import { checkRequest, checkResponse } from '@predyxcom/partner-sdk/contract';
 if (checkRequest('GET', '/v1/balance').length !== 0) throw new Error('contract checkRequest');
 if (checkResponse('GET', '/v1/nothing', 200, {}) !== 'undocumented') throw new Error('contract checkResponse');
 console.log('import ok');`,
   );
   console.log(execFileSync(process.execPath, ['check.mjs'], { cwd: work }).toString().trim());
-  const cli = execFileSync(process.execPath, [join(work, 'node_modules/@predyx/partner-sdk/dist/bin/predyx.js'), '--help'], { cwd: work }).toString();
+  const cli = execFileSync(process.execPath, [join(work, 'node_modules/@predyxcom/partner-sdk/dist/bin/predyx.js'), '--help'], { cwd: work }).toString();
   if (!/keygen/.test(cli)) throw new Error('CLI help does not mention keygen');
   console.log('cli ok');
 } finally {

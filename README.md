@@ -1,11 +1,11 @@
-# @predyx/partner-sdk
+# @predyxcom/partner-sdk
 
 The official server-side SDK for the Predyx Partner API: run prediction markets on your own site,
 with your own users and brand, on Predyx's markets, matching, ledger and settlement.
 
 - Signs every request (Ed25519) and talks to `https://bridge.predyx.com/v1`.
 - Typed calls for balances, users, markets, trades, orders, events and webhooks.
-- The backend for the [Predyx UI kit](https://www.npmjs.com/package/@predyx/partner-ui-kit) in one line.
+- The backend for the [Predyx UI kit](https://www.npmjs.com/package/@predyxcom/partner-ui-kit) in one line.
 - An in-memory test bridge for your own tests.
 
 A complete example site built on it (and the UI kit): **[predyx-partner-demo](https://github.com/PREDYX/predyx-partner-demo)**, runs locally in test mode without an account.
@@ -18,7 +18,7 @@ contract (OpenAPI 3.1) ships in this package: `openapi/partner-api.v1.yaml`.
 ## Install
 
 ```sh
-npm install @predyx/partner-sdk
+npm install @predyxcom/partner-sdk
 ```
 
 Node.js 22.18 or later. `socket.io-client` (^4.7) is needed only for the live event stream.
@@ -36,7 +36,7 @@ Node.js 22.18 or later. `socket.io-client` (^4.7) is needed only for the live ev
 5. Make your first call:
 
    ```ts
-   import { PredyxClient } from '@predyx/partner-sdk';
+   import { PredyxClient } from '@predyxcom/partner-sdk';
    const predyx = new PredyxClient({ keyId: process.env.PREDYX_KEY_ID!, privateKey: process.env.PREDYX_PRIVATE_KEY! });
    console.log(await predyx.balance());
    ```
@@ -52,13 +52,13 @@ npx predyx keygen --out ./predyx-private.pem     # --force to replace an existin
 It writes the private key PEM (mode 0600 where the OS supports it; on Windows restrict the file
 yourself), refuses to overwrite an existing file without `--force`, and prints the public key to
 paste into the partner panel plus the next steps. Without the SDK installed, `npx predyx` would
-look up an unrelated npm package named `predyx`: use `npx -p @predyx/partner-sdk predyx keygen`
+look up an unrelated npm package named `predyx`: use `npx -p @predyxcom/partner-sdk predyx keygen`
 instead.
 
 Or in code:
 
 ```ts
-import { generateKeyPair } from '@predyx/partner-sdk';
+import { generateKeyPair } from '@predyxcom/partner-sdk';
 const { privateKeyPem, publicKey } = generateKeyPair();
 // Keep privateKeyPem secret on your server. Send publicKey (32 bytes, base64url) to Predyx;
 // you get back a key id (pk_...) and its scopes: balances, markets, trade, resolve.
@@ -67,7 +67,7 @@ const { privateKeyPem, publicKey } = generateKeyPair();
 ## Calls
 
 ```ts
-import { PredyxClient } from '@predyx/partner-sdk';
+import { PredyxClient } from '@predyxcom/partner-sdk';
 const predyx = new PredyxClient({ keyId: 'pk_...', privateKey: process.env.PREDYX_PRIVATE_KEY! });
 
 await predyx.users.create({ externalUserId: 'user-42' });
@@ -103,7 +103,7 @@ await predyx.trades.create({ externalUserId: 'user-42', marketId: m.marketId, ou
 Predyx moves sats only. Show your users another unit by converting at the edge:
 
 ```ts
-import { DisplayUnit } from '@predyx/partner-sdk';
+import { DisplayUnit } from '@predyxcom/partner-sdk';
 const mana = new DisplayUnit({ code: 'MANA', satsPerUnit: 10 });                       // fixed rate
 const usd = new DisplayUnit({ code: 'USD', decimals: 2, satsPerUnit: () => myRates.satsPerUsd() }); // your rate source
 
@@ -129,7 +129,7 @@ for await (const e of predyx.events.iterate({ after: lastCursor })) {
 ### Webhooks
 
 ```ts
-import { verifyWebhook } from '@predyx/partner-sdk';
+import { verifyWebhook } from '@predyxcom/partner-sdk';
 // rawBody: the request body exactly as received (do not parse and re-serialise it first)
 const event = verifyWebhook(rawBody, req.headers['predyx-signature'], { publicKey: predyxWebhookKeyPem });
 ```
@@ -145,7 +145,7 @@ of failures the webhook is turned off (events stay in `/v1/events`).
 
 ```ts
 import { io } from 'socket.io-client';
-import { openEventStream } from '@predyx/partner-sdk';
+import { openEventStream } from '@predyxcom/partner-sdk';
 const stream = openEventStream({ client: predyx, keyId, privateKey, io, after: lastCursor, onEvent: handle });
 ```
 
@@ -171,7 +171,7 @@ get 404; unexpected failures go to `next(err)`.
 Other frameworks: `createHandler` takes a framework-neutral request and returns `{ status, body }`:
 
 ```ts
-import { createHandler } from '@predyx/partner-sdk';
+import { createHandler } from '@predyxcom/partner-sdk';
 const handle = createHandler({ client: predyx, getUserId: (req) => req.raw.session?.userId ?? null });
 const r = await handle({ method, path: '/me/positions', query, body, headers, raw: frameworkRequest });
 ```
@@ -179,7 +179,7 @@ const r = await handle({ method, path: '/me/positions', query, body, headers, ra
 ## Test mode
 
 ```ts
-import { createTestBridge, PredyxClient } from '@predyx/partner-sdk';
+import { createTestBridge, PredyxClient } from '@predyxcom/partner-sdk';
 const bridge = createTestBridge({ treasurySats: 1_000_000n });
 const predyx = new PredyxClient({ keyId, privateKey, fetch: bridge.fetch });
 ```

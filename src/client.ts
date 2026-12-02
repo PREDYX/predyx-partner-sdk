@@ -47,7 +47,7 @@ export interface PredyxClientOptions {
   onTiming?: (info: RequestTiming) => void;
   /**
    * Called with every successful answer before it is returned. An error thrown here fails the
-   * call (used by `responseChecker('throw')` from `@predyx/partner-sdk/contract`).
+   * call (used by `responseChecker('throw')` from `@predyxcom/partner-sdk/contract`).
    */
   onResponse?: (info: ResponseInfo) => void;
   /** For tests. */
