@@ -8,6 +8,7 @@ All notable changes to `@predyxcom/partner-sdk`. Versions follow the policy in
 - Test mode: a voided market now has `status: 'voided'` (it said `resolved` with no winner), as the
   bridge answers; `voided` markets count as finished in lists and positions.
 - Package metadata: `bin` path normalised (no change to the `predyx` command).
+- README: security reports go to support@predyx.com.
 
 ## 1.0.0 (2026-12-02)
 

@@ -212,5 +212,5 @@ The SDK follows [semantic versioning](https://semver.org); changes are listed in
 - Service status: [status.predyx.com](https://status.predyx.com).
 - A leaked key: revoke it at once in the panel (Developers → API keys → Revoke) or use the
   emergency stop; see "Keys: rotation, leaked keys and emergency stop" in the docs.
-- Security issues in the SDK or the API: [security@predyx.com](mailto:security@predyx.com). Please
+- Security issues in the SDK or the API: [support@predyx.com](mailto:support@predyx.com). Please
   do not open a public issue for them.
