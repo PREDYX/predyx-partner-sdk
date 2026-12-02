@@ -205,7 +205,7 @@ The SDK follows [semantic versioning](https://semver.org); changes are listed in
 
 ## Support and security
 
-- Questions and integration help: [partners@predyx.com](mailto:partners@predyx.com), or the help
+- Questions and integration help: [support@predyx.com](mailto:support@predyx.com), or the help
   button in the partner panel.
 - Service status: [status.predyx.com](https://status.predyx.com).
 - A leaked key: revoke it at once in the panel (Developers → API keys → Revoke) or use the
