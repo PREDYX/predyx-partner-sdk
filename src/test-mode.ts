@@ -11,7 +11,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
  * limit and Idempotency-Key replay), markets (three sample markets unless `sampleMarkets: false`),
  * fixed prices, market buys and sells, positions with value and P/L, recent trades, the event
  * feed and the webhook settings. Answered but empty: chart (a flat line), order book, orders.
- * Not simulated: fees, limit and stop orders, resolution and payouts, price movement.
+ * Not simulated: fees, limit and stop orders, price movement.
  */
 export interface TestBridgeOptions {
   treasurySats?: bigint;

@@ -8,6 +8,8 @@ with your own users and brand, on Predyx's markets, matching, ledger and settlem
 - The backend for the [Predyx UI kit](https://www.npmjs.com/package/@predyx/partner-ui-kit) in one line.
 - An in-memory test bridge for your own tests.
 
+A complete example site built on it (and the UI kit): **[predyx-partner-demo](https://github.com/PREDYX/predyx-partner-demo)**, runs locally in test mode without an account.
+
 Use it only on your server: the API key's private key must never reach a browser.
 
 Full documentation: **[partners.predyx.com/docs](https://partners.predyx.com/docs)**. The API
@@ -181,8 +183,9 @@ const predyx = new PredyxClient({ keyId, privateKey, fetch: bridge.fetch });
 ```
 
 An in-memory bridge for your tests: balances, users, allocate/take back with limits and
-idempotency replay, markets, market buys and sells at a fixed price, events, webhook settings.
-Fees, the order book, limit orders and resolution are not simulated.
+idempotency replay, markets, market buys and sells at a fixed price, pause / resume / resolve / void
+with payouts and events, positions with value and P/L, webhook settings. Fees, the order book and
+limit and stop orders are not simulated.
 
 ## Versioning
 
