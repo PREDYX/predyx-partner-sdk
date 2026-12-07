@@ -977,7 +977,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
           "feeSats",
           "reserveSats",
           "heldSats",
-          "bolt11",
+          "destination",
           "idempotencyKey",
           "requestedAt",
           "reviewedAt",
@@ -1016,7 +1016,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
             "type": "string",
             "pattern": "^-?\\d+$"
           },
-          "bolt11": {
+          "destination": {
             "type": "string"
           },
           "idempotencyKey": {
@@ -1059,7 +1059,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
         "feeSats",
         "reserveSats",
         "heldSats",
-        "bolt11",
+        "destination",
         "idempotencyKey",
         "requestedAt",
         "reviewedAt",
@@ -1098,7 +1098,7 @@ export const PARTNER_RESPONSE_SCHEMAS: Readonly<Record<string, Readonly<Record<s
           "type": "string",
           "pattern": "^-?\\d+$"
         },
-        "bolt11": {
+        "destination": {
           "type": "string"
         },
         "idempotencyKey": {

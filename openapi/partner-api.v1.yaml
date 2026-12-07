@@ -62,7 +62,7 @@ tags:
   - name: users
     description: Sub-users, allocate / take back, positions and orders of a sub-user.
   - name: treasury
-    description: Lightning deposits into the partner treasury, and the status of withdrawals. Withdrawals are requested in the partner panel, not through the API.
+    description: Deposits into the partner treasury from the partner's own Spark wallet, and the status of withdrawals to it. The wallet is connected, and withdrawals are requested, in the partner panel, not through the API.
   - name: statements
     description: Ledger statements.
   - name: markets
@@ -477,11 +477,13 @@ paths:
     post:
       tags: [treasury]
       operationId: createDeposit
-      summary: Create a Lightning invoice that credits the treasury
+      summary: Create a Spark invoice that credits the treasury
       description: |
         Requires partner status `ACTIVE`. Errors: `400`, `403 PARTNER_NOT_ACTIVE`,
         `403 PARTNER_LIMIT_MAX_DEPOSIT_SATS`, `400 Minimum deposit is N sats` /
-        `400 Maximum deposit is N sats`. The invoice expires after 15 minutes. A retry with the
+        `400 Maximum deposit is N sats`, `400` when the partner has not connected its Spark wallet
+        yet. The invoice can be paid only by that wallet (the one connected in the panel) and
+        expires after 15 minutes. A retry with the
         same Idempotency-Key and amount returns the first invoice (`idempotentReplay: true`); the
         same key with a different amount is `409 IDEMPOTENCY_KEY_REUSED`.
       x-predyx-scope: balances
@@ -2422,7 +2424,7 @@ components:
         depositId: { type: string, format: uuid }
         payRequest:
           type: string
-          description: The Lightning invoice to pay (BOLT11, `lnbc...`).
+          description: The Spark invoice to pay from the partner's connected Spark wallet (`spark1...`; `sparkrt1...` on regtest). No other wallet can pay it.
         expiresAt:
           type: string
           format: date-time
@@ -2443,15 +2445,15 @@ components:
       enum: [REQUESTED, PAYING, PAID, FAILED, REJECTED, CANCELLED]
     Withdrawal:
       type: object
-      required: [withdrawalId, status, netSats, feeSats, reserveSats, heldSats, bolt11, idempotencyKey, requestedAt, reviewedAt, reviewNote, failure]
+      required: [withdrawalId, status, netSats, feeSats, reserveSats, heldSats, destination, idempotencyKey, requestedAt, reviewedAt, reviewNote, failure]
       properties:
         withdrawalId: { type: string, format: uuid }
         status: { $ref: '#/components/schemas/WithdrawalStatus' }
         netSats: { $ref: '#/components/schemas/Sats' }
         feeSats: { $ref: '#/components/schemas/Sats', description: '`TRANSACTION_FIXED_FEE` (default 1).' }
-        reserveSats: { $ref: '#/components/schemas/Sats', description: Routing reserve. }
+        reserveSats: { $ref: '#/components/schemas/Sats', description: 'Routing reserve; always `"0"` (a Spark payout has no routing fee).' }
         heldSats: { $ref: '#/components/schemas/Sats', description: 'Held amount while `REQUESTED`; `"0"` otherwise.' }
-        bolt11: { type: string, description: The Lightning invoice given with the request. }
+        destination: { type: string, description: 'The Spark address paid: the partner''s connected Spark wallet, as it was when the request was made.' }
         idempotencyKey: { type: string }
         requestedAt: { type: string, format: date-time }
         reviewedAt: { type: [string, 'null'], format: date-time }

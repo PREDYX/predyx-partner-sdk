@@ -32,7 +32,7 @@ Node.js 22.18 or later. `socket.io-client` (^4.7) is needed only for the live ev
 3. Create a key pair on your server (below) and add the public key in the panel
    (Developers → API keys) with its scopes and one or more approved addresses. You get a key id
    (`pk_...`). A call from an address not chosen for the key gets `403 ip_denied`.
-4. Fund your treasury in the panel (Lightning), then allocate sats to your users.
+4. Connect your Spark wallet in the panel and fund your treasury from it, then allocate sats to your users.
 5. Make your first call:
 
    ```ts

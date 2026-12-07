@@ -3,6 +3,18 @@
 All notable changes to `@predyxcom/partner-sdk`. Versions follow the policy in
 [README.md](README.md#versioning) (semantic versioning).
 
+## 1.0.2 (2026-12-07)
+
+The partner treasury moves from Lightning to Spark. The partner connects its own Spark wallet in
+the panel; deposits come only from that wallet and withdrawals go only to it.
+
+- `Withdrawal`: `bolt11` is replaced by `destination`, the Spark address paid (the connected
+  wallet). `reserveSats` is always `"0"`.
+- `DepositInvoice.payRequest` is a Spark invoice (`spark1...`) that only the connected wallet can
+  pay; `POST /v1/deposits` answers `400` until a wallet is connected.
+- Released as a patch on purpose: removing `bolt11` from the answer breaks strict response
+  validation (`openapi:diff` reports it), but no partner was integrated when it shipped.
+
 ## 1.0.1 (2026-12-02)
 
 - Test mode: a voided market now has `status: 'voided'` (it said `resolved` with no winner), as the
