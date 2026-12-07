@@ -2424,7 +2424,7 @@ components:
         depositId: { type: string, format: uuid }
         payRequest:
           type: string
-          description: The Spark invoice to pay from the partner's connected Spark wallet (`spark1...`; `sparkrt1...` on regtest). No other wallet can pay it.
+          description: A Spark invoice (not a Lightning invoice) to pay from the partner's connected Spark wallet. No other wallet can pay it.
         expiresAt:
           type: string
           format: date-time
